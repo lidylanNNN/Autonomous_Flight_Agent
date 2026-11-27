@@ -4,12 +4,14 @@ from __future__ import annotations
 import argparse
 import json
 import mimetypes
+import secrets
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from bridge import AgentBridge
+from map_target import REFERENCE, prepare_target, reference_key, validate_state
 
 ROOT = Path(__file__).resolve().parents[2]
 ARTIFACTS = ROOT / 'artifacts'
@@ -45,6 +47,17 @@ def run_path(run_id: str) -> Path:
     return path
 
 
+def list_runs(live_dir: Path | None = None) -> list[dict]:
+    '''列出已有任务记录，包含 Baylands 的演示与正式会话目录。'''
+    patterns = ('*/agent.jsonl', 'operator_ui/*/agent.jsonl',
+                'baylands/*/agent.jsonl', 'baylands/sessions/*/agent.jsonl')
+    paths = {path.parent for pattern in patterns for path in ARTIFACTS.glob(pattern)}
+    if live_dir is not None:
+        paths.add(live_dir)
+    return [{'id': str(path.relative_to(ARTIFACTS)), 'updated': path.stat().st_mtime}
+            for path in sorted(paths, key=lambda path: path.stat().st_mtime, reverse=True)]
+
+
 def snapshot(run_id: str) -> dict:
     '''将既有记录格式组合为展示数据，不替代任务验收结论。'''
     path = run_path(run_id)
@@ -68,9 +81,11 @@ def snapshot(run_id: str) -> dict:
     report_files = sorted((p for p in (path / 'behavior_results').glob('*.json')
                            if p.stat().st_mtime >= round_start), key=lambda p: p.stat().st_mtime)
     report = read_json(report_files[-1], {}) if report_files else {}
-    result = read_json(path / 'test_temp_result.json', {})
+    result_file = path / 'test_temp_result.json'
+    result = read_json(result_file, {}) if result_file.exists() and result_file.stat().st_mtime >= round_start else {}
     correction = read_json(path / 'test_temp_input_scope_correction.json', {})
-    video = next((p.name for p in (path / 'bridge_capture_demo.mp4', path / 'm7_flight_demo.mp4') if p.exists()), None)
+    video = next((p.name for p in (path / 'baylands_flight.mp4', path / 'bridge_capture_demo.mp4',
+                                  path / 'm7_flight_demo.mp4') if p.exists()), None)
     poster = f'{run_id}/test_temp_preview.png' if (path / 'test_temp_preview.png').exists() else None
     photos = []
     for step in report.get('steps', []):
@@ -100,12 +115,16 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if parsed.path == '/api/status':
                 self.respond(200, self.server.bridge.status())
+            elif parsed.path == '/api/map':
+                state = read_json(self.server.map_state, {}) if self.server.map_state else {}
+                try:
+                    validate_state(state)
+                    error = None
+                except (ValueError, KeyError, TypeError) as failure:
+                    error = str(failure)
+                self.respond(200, {'state': state, 'error': error, 'reference': REFERENCE})
             elif parsed.path == '/api/runs':
-                paths = {p.parent for p in ARTIFACTS.glob('*/agent.jsonl')} | {p.parent for p in ARTIFACTS.glob('operator_ui/*/agent.jsonl')}
-                if self.server.bridge.run_dir:
-                    paths.add(self.server.bridge.run_dir)
-                self.respond(200, [{'id': str(p.relative_to(ARTIFACTS)), 'updated': p.stat().st_mtime}
-                                  for p in sorted(paths, key=lambda p: p.stat().st_mtime, reverse=True)])
+                self.respond(200, list_runs(self.server.bridge.run_dir))
             elif parsed.path == '/api/run':
                 self.respond(200, snapshot(query.get('id', [''])[0]))
             elif parsed.path == '/media':
@@ -113,7 +132,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not path.is_relative_to(ARTIFACTS.resolve()) or path.suffix not in {'.mp4', '.png', '.json', '.jsonl', '.txt'}:
                     raise ValueError('不允许读取该文件')
                 self.file(path)
-            elif parsed.path in {'/', '/app.js', '/style.css'}:
+            elif parsed.path in {'/', '/app.js', '/style.css', '/map.html', '/map.js'}:
                 self.file(STATIC / ('index.html' if parsed.path == '/' else parsed.path[1:]))
             else:
                 self.respond(404, {'error': '接口不存在'})
@@ -133,12 +152,38 @@ class Handler(BaseHTTPRequestHandler):
                 raise TypeError('请求必须为 JSON 对象')
             if self.path == '/api/connect':
                 self.server.bridge.start()
+            elif self.path == '/api/map-target':
+                state = read_json(self.server.map_state, {}) if self.server.map_state else {}
+                target = prepare_target(body, state)
+                task = body.get('task', '')
+                if not isinstance(task, str) or not task.strip() or len(task.encode()) > 6000:
+                    raise ValueError('请先填写任务指令')
+                text = (task + '\n用户确认的地图观察点：' + target['name']
+                    + f'；WGS84 纬度 {target["latitude"]}，经度 {target["longitude"]}。'
+                    + f'对应 goto 参数 north_m={target["north_m"]}, east_m={target["east_m"]}, '
+                    + f'altitude_m={target["altitude_m"]}（相对 Home 高度），acceptance_radius_m=1.0。'
+                    + '使用此观察点，不自行更改地点；按原指令执行视觉检查，交付照片和检测结果。')
+                token = secrets.token_urlsafe(24)
+                self.server.map_confirmation = {'token': token, 'target': target, 'text': text}
+                self.respond(200, {'token': token, 'target': target, 'text': text})
+                return
             elif self.path == '/api/input':
+                if body.get('map_token'):
+                    confirmed = self.server.map_confirmation
+                    if not confirmed or body['map_token'] != confirmed['token']:
+                        raise ValueError('地图标记已变更，请重新确认')
+                    state = read_json(self.server.map_state, {})
+                    validate_state(state)
+                    if reference_key(state) != confirmed['target']['reference_key']:
+                        raise ValueError('PX4 局部参考已重置，请重新确认地图标记')
+                    if body.get('text') != confirmed.get('text'):
+                        raise ValueError('确认后的任务已改动，请重新确认地图标记')
                 self.server.bridge.send(body.get('text'))
+                self.server.map_confirmation = None
             else:
                 raise ValueError('接口不存在')
             self.respond(200, self.server.bridge.status())
-        except (ValueError, TypeError, OSError) as error:
+        except (ValueError, TypeError, OSError, KeyError) as error:
             self.respond(409, {'error': str(error)})
 
     def respond(self, status: int, value: object) -> None:
@@ -191,9 +236,12 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--live-dir', type=Path)
+    parser.add_argument('--map-state', type=Path)
     args = parser.parse_args()
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
     server.bridge = AgentBridge(ROOT, args.live_dir.resolve() if args.live_dir else None)
+    server.map_state = args.map_state.resolve() if args.map_state else None
+    server.map_confirmation = None
     print(f'http://127.0.0.1:{args.port}', flush=True)
     try:
         server.serve_forever()

@@ -1,0 +1,28 @@
+{
+  "world_sha256": "18290387d36083ec948e69ce4f30b87cd08e947fc49f2363f3003f74d119c80c",
+  "reference": {
+    "latitude_deg": 37.412173071650805,
+    "longitude_deg": -121.998878727967,
+    "elevation": 38.0
+  },
+  "models": [
+    {
+      "name": "baylands",
+      "version": 3,
+      "archive": "baylands-3.complete.zip",
+      "sha256": "a6576c36823b61566b408a8cee2df97e9c926c3a004f1be6855680ace67f8f9b",
+      "url": "https://fuel.gazebosim.org/1.0/OpenRobotics/models/baylands/3/baylands.zip",
+      "license": "CC-BY-4.0",
+      "owner": "OpenRobotics"
+    },
+    {
+      "name": "coast water",
+      "version": 3,
+      "archive": "coast-water-3.zip",
+      "sha256": "41235ac0fec648ef6e31f392c06400daa39177eb5a5e5fa26bc346b93142059d",
+      "url": "https://fuel.gazebosim.org/1.0/OpenRobotics/models/Coast%20Water/3/Coast%20Water.zip",
+      "license": "CC-BY-4.0",
+      "owner": "OpenRobotics"
+    }
+  ]
+}

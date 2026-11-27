@@ -67,7 +67,7 @@ _SKILL_SPECS = (
     ),
     SkillSpec(
         name=SkillName.RTL,
-        description='调用 PX4 的确定性 Return-to-Launch 行为。',
+        description='返航到 Home 并自动降落，确认已落地且上锁后返回成功；成功后无需再调用 land。',
         args_schema=RTLArgs.model_json_schema(),
         required_state=('fresh_world_state', 'runtime_healthy', 'home_valid'),
         authority=SkillAuthority.SAFETY_APPROVAL_REQUIRED,

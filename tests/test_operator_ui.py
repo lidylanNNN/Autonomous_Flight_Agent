@@ -93,9 +93,55 @@ def test_temp_new_input_does_not_reuse_previous_round(tmp_path: Path, monkeypatc
     test_temp_report = test_temp_run / 'behavior_results/old.json'
     test_temp_report.write_text('{"success":true,"steps":[]}')
     os.utime(test_temp_report, (1767225600, 1767225600))
+    test_temp_result = test_temp_run / 'test_temp_result.json'
+    test_temp_result.write_text('{"task_success":false}')
+    os.utime(test_temp_result, (1767225600, 1767225600))
     monkeypatch.setattr(server, 'ARTIFACTS', tmp_path)
     test_temp_snapshot = server.snapshot('run')
     assert test_temp_snapshot['human'] == '新的任务'
     assert test_temp_snapshot['llm'] == {}
     assert test_temp_snapshot['actions'] == []
     assert test_temp_snapshot['report'] == {}
+    assert test_temp_snapshot['result'] == {}
+
+
+def test_temp_baylands_history_listed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    '''防止仿真关闭后，已完成的 Baylands 记录从只读列表消失。'''
+    test_input_ids = ('older', 'baylands/visible_demo', 'baylands/sessions/session_01')
+    for test_input_id in test_input_ids:
+        test_temp_dir = tmp_path / test_input_id
+        test_temp_dir.mkdir(parents=True)
+        (test_temp_dir / 'agent.jsonl').write_text('')
+    monkeypatch.setattr(server, 'ARTIFACTS', tmp_path)
+    assert {run['id'] for run in server.list_runs()} == set(test_input_ids)
+
+
+def test_temp_completed_baylands_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    '''完成报告与本轮录像必须能通过回放接口一起读取。'''
+    test_temp_run = tmp_path / 'baylands/visible_demo'
+    (test_temp_run / 'behavior_results').mkdir(parents=True)
+    (test_temp_run / 'agent.jsonl').write_text('')
+    (test_temp_run / 'behavior_results/report.json').write_text('{"success":true,"steps":[]}')
+    (test_temp_run / 'test_temp_result.json').write_text('{"task_success":true}')
+    (test_temp_run / 'baylands_flight.mp4').touch()
+    monkeypatch.setattr(server, 'ARTIFACTS', tmp_path)
+    test_temp_snapshot = server.snapshot('baylands/visible_demo')
+    assert test_temp_snapshot['report']['success'] is True
+    assert test_temp_snapshot['result']['task_success'] is True
+    assert test_temp_snapshot['video'] == 'baylands/visible_demo/baylands_flight.mp4'
+
+
+def test_temp_browser_verdict_preserves_failure() -> None:
+    '''执行成功须明确显示，但不能覆盖独立任务失败或缺失报告。'''
+    test_temp_script = r'''
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync('scripts/operator_ui/app.js','utf8');
+const context={};
+vm.runInNewContext(source.split("$('video').addEventListener")[0],context);
+for(const [goal,behavior,expected] of [
+  [true,true,'执行成功'],[undefined,true,'执行成功'],[false,true,'任务未完成'],
+  [true,false,'执行失败'],[true,undefined,'等待执行记录'],
+]) assert.equal(context.executionVerdict(goal,behavior),expected);
+'''
+    subprocess.run(['node', '-e', test_temp_script], cwd=Path(__file__).resolve().parents[1],
+                   check=True, capture_output=True, text=True)

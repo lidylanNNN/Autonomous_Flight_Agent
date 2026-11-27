@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: $0 [--model x500|x500_mono_cam] [--world default|m7-warehouse]"
+  echo "Usage: $0 [--model x500|x500_mono_cam] [--world default|m7-warehouse|baylands]"
 }
 
 SIM_MODEL="x500"
@@ -18,7 +18,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 case "${SIM_MODEL}" in x500|x500_mono_cam) ;; *) usage >&2; exit 2 ;; esac
-case "${SIM_WORLD}" in default|m7-warehouse) ;; *) usage >&2; exit 2 ;; esac
+case "${SIM_WORLD}" in default|m7-warehouse|baylands) ;; *) usage >&2; exit 2 ;; esac
 if [[ "${SIM_WORLD}" == "m7-warehouse" && "${SIM_MODEL}" != "x500_mono_cam" ]]; then
   echo "m7-warehouse requires --model x500_mono_cam" >&2
   exit 2
@@ -105,6 +105,24 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 if [[ "${SIM_WORLD}" == "m7-warehouse" ]]; then
   start_warehouse
+elif [[ "${SIM_WORLD}" == "baylands" ]]; then
+  prepared="$(/usr/bin/python3 "${PROJECT_ROOT}/scripts/ros2_px4/prepare_baylands.py")"
+  if pgrep -x px4 >/dev/null || pgrep -x MicroXRCEAgent >/dev/null; then
+    echo "Existing PX4/XRCE instance; refusing to start Baylands" >&2
+    exit 1
+  fi
+  existing_topics="$(timeout 5 gz topic -l)"
+  if grep -q '^/world/' <<<"${existing_topics}"; then
+    echo "Existing Gazebo world; refusing to attach Baylands" >&2
+    exit 1
+  fi
+  plugin_path="$(bash "${PROJECT_ROOT}/scripts/ros2_px4/build_gstreamer_plugin.sh")"
+  export GZ_SIM_SYSTEM_PLUGIN_PATH="${plugin_path}${GZ_SIM_SYSTEM_PLUGIN_PATH:+:${GZ_SIM_SYSTEM_PLUGIN_PATH}}"
+  export PX4_GZ_WORLD=baylands
+  export PX4_GZ_MODEL_POSE="0,0,0.2"
+  export GZ_FUEL_CACHE_PATH="${PROJECT_ROOT}/artifacts/baylands/fuel_cache"
+  export GZ_SIM_RESOURCE_PATH="${PROJECT_ROOT}/artifacts/baylands/models${GZ_SIM_RESOURCE_PATH:+:${GZ_SIM_RESOURCE_PATH}}"
+  echo "Baylands preparation: ${prepared}"
 fi
 
 configure_headless_sitl() {
