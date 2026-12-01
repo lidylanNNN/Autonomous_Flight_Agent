@@ -47,7 +47,9 @@ LLM output is limited to mission-level planning and skill selection. The agent m
 
 ## Current Goal
 
-Complete the one-week [M6 visual-scenario functional test](plans/M6.md), then the separate one-week [M7 system evaluation](plans/M7.md). M6 proves the task works; M7 reports how reliably it works using the [evaluation design](docs/eval_doc/v1_evaluation.md). The new M7 does not restore the cancelled feedback-correction stage:
+After the fixed-scene M6 functional work, [M7](plans/M7.md) focuses on one useful task: find a building by its map place name, obtain missing task information, inspect its rooftop for people, deliver evidence, and return home. [M8](plans/M8.md) will evaluate the ability to complete this class of task using the [evaluation design](docs/eval_doc/v1_evaluation.md). Expected action sequences and loop counts are examples, not hard-coded Agent behavior.
+
+The currently implemented human-driven loop remains:
 
 ```text
 Initial observation -> Human mission/feedback -> Model-selected behavior

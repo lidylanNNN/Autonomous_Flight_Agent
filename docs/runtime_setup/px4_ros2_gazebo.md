@@ -92,7 +92,7 @@ scripts/tracing/replay_trace.sh artifacts/world_state.jsonl
 
 ## M7 E01b1 开源仓库地面验证
 
-本节保留 E01b1 当时的隔离控制脚本复现方式；该轮先预启动仓库，再复用原仿真、相机桥和状态适配器入口。正式入口首轮地面验证及使用方式见下节。固定来源、临时插件适配、点位候选与结果只在 [M7 E01b1](../../plans/M7.md#9-e01b1-开源仓库可行性验证2026-11-20)维护，不把这里当作仓库飞行启动手册。
+本节保留 E01b1 当时的隔离控制脚本复现方式；该轮先预启动仓库，再复用原仿真、相机桥和状态适配器入口。正式入口首轮地面验证及使用方式见下节。固定来源、临时插件适配、点位候选与结果只在 [M7 E01b1](../../plans/M7_eval_history.md#9-e01b1-开源仓库可行性验证2026-11-20)维护，不把这里当作仓库飞行启动手册。
 
 本机原始材料为 `artifacts/m7_e01b1/20261120T095246385315Z/`，其中 `test_temp_prepare_warehouse.py`、`test_temp_warehouse_ground.py`、`test_temp_warehouse_geometry.py` 保存本次实际执行源码。控制脚本复用 `artifacts/m6_t02a/test_temp_collect_camera.py`，需要现有 ROS 2/Jazzy 安装、已构建工作区、PX4 与 Gazebo Harmonic，不读取模型密钥。运行需宿主机图形/通信权限和 PX4 运行目录写权限；不要与其他 PX4/XRCE/相机桥实例同时启动。
 
@@ -114,7 +114,7 @@ source ros2_ws/install/setup.bash
 
 ## M7 E01b2-a 正式仓库入口（首轮地面验证）
 
-以下命令依赖已有 ROS 2 Jazzy、已构建工作区及冻结 PX4/Gazebo；资源位置和参数以 [M7 接线定义](../../plans/M7.md#105-拟议设计)为准。首次准备需网络；后续启动仅校验已有缓存。需要宿主机通信、渲染及 PX4 运行目录写权限。
+以下命令依赖已有 ROS 2 Jazzy、已构建工作区及冻结 PX4/Gazebo；资源位置和参数以 [M7 接线定义](../../plans/M7_eval_history.md#105-拟议设计)为准。首次准备需网络；后续启动仅校验已有缓存。需要宿主机通信、渲染及 PX4 运行目录写权限。
 
 在仓库根目录先准备资源，再启动仿真：
 
@@ -129,9 +129,9 @@ scripts/ros2_px4/start_simulation.sh --model x500_mono_cam --world m7-warehouse
 
 另两个终端加载相同 ROS 环境及相同的 `ROS_DOMAIN_ID`、`GZ_PARTITION`，分别运行 `scripts/ros2_px4/start_camera_bridge.sh` 和 `scripts/ros2_px4/run_px4_world_state_adapter.sh`。若要保存状态证据，启动状态适配器前设置 `FLIGHT_AGENT_TRACE_PATH` 为本轮新建目录中的 `world.jsonl`。用实际场景响应、相机消息和新鲜地面状态判断就绪；启动日志不代替这些检查。结束时停止桥及状态适配器，并在仿真终端按 Ctrl-C。
 
-启动器以 PX4 的 `-d` 模式运行，两种世界均保留正常飞控日志及信号退出，但不提供本地 `pxh>` 交互输入。这样避免非交互后台输入为 EOF 时的提示符忙循环；参数等操作继续使用现有 PX4 客户端。根因、短时对照和两种世界地面复验见 [日志问题修复记录](../../plans/M7.md#12-px4-提示符日志问题定位与修复2026-11-23)。不要靠保持验证器输入管道打开或过滤日志来替代该修复。
+启动器以 PX4 的 `-d` 模式运行，两种世界均保留正常飞控日志及信号退出，但不提供本地 `pxh>` 交互输入。这样避免非交互后台输入为 EOF 时的提示符忙循环；参数等操作继续使用现有 PX4 客户端。根因、短时对照和两种世界地面复验见 [日志问题修复记录](../../plans/M7_eval_history.md#12-px4-提示符日志问题定位与修复2026-11-23)。不要靠保持验证器输入管道打开或过滤日志来替代该修复。
 
-本机自动验证源码和原始证据见 [首轮记录](../../plans/M7.md#11-e01b2-a-正式入口首轮地面验证2026-11-23)。如需复跑，在加载上述 ROS 环境后运行：
+本机自动验证源码和原始证据见 [首轮记录](../../plans/M7_eval_history.md#11-e01b2-a-正式入口首轮地面验证2026-11-23)。如需复跑，在加载上述 ROS 环境后运行：
 
 ```bash
 /usr/bin/python3 artifacts/m7_e01b2a/20261123_formal/test_temp_formal_ground.py warehouse_02
@@ -206,7 +206,7 @@ ros2 topic echo /camera/image_raw --field header --once --qos-reliability best_e
 
 这些命令用于观察消息，不能代替本批原始像素、参数和时间对应验证。实际采集方须使用兼容的 best-effort 订阅 QoS；需使用仿真时间的 ROS 节点另行设置 `use_sim_time=true`，启动桥接不会自动修改其他节点的时间源。源时间戳保留、frame_id 按桥接库标准转换，具体边界见上述 T02a 记录；不提供 NED/ENU 图像定位。
 
-完整地面验证可运行 `/usr/bin/python3 artifacts/m6_t02a/test_temp_run.py`；它从实际脚本启动新仿真、场景与桥接，调用 pytest 读取原生/ROS 消息，结束后清理本轮进程。先停止其他仿真/桥接；除上述运行依赖外，验证器需要系统 pytest、Pillow 和 Gazebo Python 绑定。它不安装依赖、不飞行、不调用 Agent。采集有效性约束见 [T02b 契约](../../contracts/rosllm_services.md#m6-t02b-采集有效性判据)，判据边界及真实暂停验证见 [T02b 记录](../../plans/M6.md#t02b-采集有效性判据2026-11-18)；正式采集服务与缓存保护仍待 T03b 接入。
+完整地面验证可运行 `/usr/bin/python3 artifacts/m6_t02a/test_temp_run.py`；它从实际脚本启动新仿真、场景与桥接，调用 pytest 读取原生/ROS 消息，结束后清理本轮进程。先停止其他仿真/桥接；除上述运行依赖外，验证器需要系统 pytest、Pillow 和 Gazebo Python 绑定。它不安装依赖、不飞行、不调用 Agent。采集有效性约束见 [T02b 契约](../../contracts/tools_contract.md#采集有效性)，判据边界及真实暂停验证见 [T02b 记录](../../plans/M6.md#t02b-采集有效性判据2026-11-18)；正式采集服务与缓存保护仍待 T03b 接入。
 
 ## M6 T03c Agent 拍照验证
 
@@ -237,7 +237,7 @@ ros2 run flight_agent_ros capture_photo_server --output-dir artifacts/photos
 ros2 service call /capture_photo rosllm_srvs/srv/AtomicAction "{input: '{}', prev_output: ''}"
 ```
 
-只有 `success=true` 才使用返回的 `image_path` 和 `metadata_path`；图片、配套 JSON 与哈希含义见[拍照服务契约](../../contracts/rosllm_services.md#m6-t03a-拍照服务)。服务不需要重新安装已有依赖；必须持续收到相机、时钟和有效 PX4 局部位置，启动服务本身不代表已能拍照。仿真重启时按 T02b 要求停止旧桥接和拍照服务，再在新仿真就绪后重启，不沿用旧缓存。
+只有 `success=true` 才使用返回的 `image_path` 和 `metadata_path`；图片、配套 JSON 与哈希含义见[拍照服务契约](../../contracts/tools_contract.md#capture_photo)。服务不需要重新安装已有依赖；必须持续收到相机、时钟和有效 PX4 局部位置，启动服务本身不代表已能拍照。仿真重启时按 T02b 要求停止旧桥接和拍照服务，再在新仿真就绪后重启，不沿用旧缓存。
 
 源码测试为 `ros2_ws/src/flight_agent_ros/test/test_capture_photo_server.py`，直接检查正式业务代码。真实地面验证为同目录 `test_capture_photo_sitl.py`，显式通过 pytest 的 `-m sitl` 执行；它会自行启动与清理仿真、桥接和服务，运行前停止其他同类进程。结果与原始证据目录见 [M6 T03b 记录](../../plans/M6.md#t03b-正式拍照服务2026-11-18)。本阶段仍未接入 Agent 或检测服务。
 
@@ -251,7 +251,7 @@ source ros2_ws/install/setup.bash
 ros2 run flight_agent_ros inspect_image_server --photo-root artifacts/photos
 ```
 
-照片根目录必须对应拍照服务的 `--output-dir` 且已存在。请求 `input` 为 `{"target_class":"person"}`，`prev_output` 必须原样传入一次成功拍照返回的完整 `output` JSON；字段、错误和预算见[检测服务契约](../../contracts/rosllm_services.md#m6-t04a-图片检测服务)。未检出仍成功，工具故障返回失败。Agent 串联验证见下方 T04c。
+照片根目录必须对应拍照服务的 `--output-dir` 且已存在。请求 `input` 为 `{"target_class":"person"}`，`prev_output` 必须原样传入一次成功拍照返回的完整 `output` JSON；字段、错误和预算见[检测服务契约](../../contracts/tools_contract.md#inspect_image)。未检出仍成功，工具故障返回失败。Agent 串联验证见下方 T04c。
 
 在已加载上述环境的终端执行回归：
 
@@ -272,7 +272,7 @@ export PYTHONPATH="$PWD/ros2_ws/src/flight_agent_ros:$PYTHONPATH"
 ros2 run agent_comm ros_agent_srv --ros-args -p behavior_result_dir:=/绝对路径/behavior_results
 ```
 
-每轮执行结束后，终端显示逐项原始输出和“行为结果文件”的绝对路径。打开该 JSON，按步骤序号读取原始 `output`，用 `photo_id` 关联图片和检测结果；图片及采集时间、位置仍从拍照输出引用的原图和元数据读取。后续动作不覆盖已有步骤，失败轮也保留已返回的结果。`BEHAVIOR_RESULT_SAVE_FAILED` 表示落盘未成功，此时不能把残留文件当作正式交付。字段与边界只在 [T04d 契约](../../contracts/rosllm_services.md#m6-t04d-逐项结果交付)定义。
+每轮执行结束后，终端显示逐项原始输出和“行为结果文件”的绝对路径。打开该 JSON，按步骤序号读取原始 `output`，用 `photo_id` 关联图片和检测结果；图片及采集时间、位置仍从拍照输出引用的原图和元数据读取。后续动作不覆盖已有步骤，失败轮也保留已返回的结果。`BEHAVIOR_RESULT_SAVE_FAILED` 表示落盘未成功，此时不能把残留文件当作正式交付。字段与边界只在 [T04d 契约](../../contracts/rosllm_services.md#结果交付)定义。
 
 真实地面验证沿用下一节的环境和命令，证据写入 `artifacts/m6_t04d/<时间>/`，正式结果独立保存在其中的 `behavior_results/`。不需要启动飞行动作服务，飞机保持未解锁；单点飞行返航后交付见下方 T05a。
 

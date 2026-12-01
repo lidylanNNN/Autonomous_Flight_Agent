@@ -209,7 +209,7 @@ T05b 连续拒绝的依据见[状态过期排查](../plans/M6.md#t05b-状态过�
 | `HomePosition` | 不分配周期等级 | 保留现有 Home 有效性与参考检查；当前缓存一致性缺口仍按本契约“当前边界”处理，不在本批修复。 |
 | `VehicleCommandAck` | 不分配周期等级 | WorldState 中仅为诊断摘要；命令完成仍由命令适配器的当前等待与 ACK 规则判断，不因旧 ACK 过期拒绝整份状态。 |
 
-相机报文和 `/clock` 不属于本次 WorldState 输入，继续按[采集有效性契约](rosllm_services.md#m6-t02b-采集有效性判据)处理，不随本次分级改动。
+相机报文和 `/clock` 不属于本次 WorldState 输入，继续按[采集有效性契约](tools_contract.md#采集有效性)处理，不随本次分级改动。
 
 ### 对象职责与接口
 

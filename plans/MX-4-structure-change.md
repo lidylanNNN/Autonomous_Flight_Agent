@@ -57,7 +57,7 @@
 - 非法 JSON、非对象或 `hold` 缺少有效时长时，服务入口直接失败；其余非法参数交由 Gate 产生含 `INVALID_SCHEMA` 的决策并写 Trace。
 - 服务端用系统 `MissionConstraints` 和当前状态构造不含任务 ID 的 `AtomicActionProposal`，再调用已迁移的 `SafetyExecutionGate.submit()`。
 - `SafetyDecision=APPROVE` 且 `SkillResult.status=SUCCEEDED` 时，`AtomicAction.Response.success` 才为 `true`。
-- 拒绝、执行失败或异常返回失败；`output` 字段与失败码见 [飞行动作服务契约](../contracts/rosllm_services.md#mx-4-飞行动作服务契约)。
+- 拒绝、执行失败或异常返回失败；`output` 字段与失败码见 [飞行动作服务契约](../contracts/tools_contract.md#飞行动作)。
 
 输入输出字段与失败语义以 [服务契约](../contracts/rosllm_services.md) 为准。
 
@@ -235,7 +235,7 @@
 - 五个动作均通过真实 ROS 客户端调用生产装配的服务和 Gate；权限、参数源和 Backend 是替身，不代表 PX4/SITL 验证。
 - 复用 3d 的拒绝、批准、执行失败、Trace 失败测试；补充服务首次读取状态失败、Gate 再次读取状态失败、Backend 执行抛异常。
 - 状态读取失败与 Trace 失败均验证零执行 ID 分配、零 Backend 派发；执行替身开始时检查批准决策已落盘。
-- Backend 抛异常时返回 `SERVICE_ERROR`；Gate 未返回结果，服务未取得执行 ID，因此响应仍为 `null`，不表示没有开始执行。响应语义见 [服务契约](../contracts/rosllm_services.md#失败语义)。
+- Backend 抛异常时返回 `SERVICE_ERROR`；Gate 未返回结果，服务未取得执行 ID，因此响应仍为 `null`，不表示没有开始执行。响应语义见 [服务契约](../contracts/tools_contract.md#失败语义)。
 - 服务测试覆盖 39 个参数化用例；相关 ROS 回归 `59 passed`，核心测试 `171 passed`；Ruff、`git diff --check` 通过。
 - 下一步修正显式 MX 固定行为的动作 JSON 参数；尚未完成单轮主链集成。
 

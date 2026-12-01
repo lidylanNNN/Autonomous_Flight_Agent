@@ -1,41 +1,17 @@
 # Flight Skill Contract
 
-状态：M3 实现基线
+状态：飞行 Backend 内部契约；公开工具功能与接口统一见 [工具定义](tools_contract.md)。
 
 ## 边界
 
-V1 向 Agent 暴露的 Skill 固定为：
-
-```text
-takeoff
-goto
-hold
-rtl
-land
-```
+本文件定义批准命令、Backend 执行结果及兼容要求。公开飞行动作清单、功能、参数与完成条件统一见[飞行动作服务契约](tools_contract.md#飞行动作)。
 
 业务模块不得导入 ROS 2 或 PX4 Message Class。Mock Backend 和 PX4 Backend
 都通过相同的 `FlightExecutionBackendProtocol` 与业务模块通信。
 
 ## 参数
 
-- `TakeoffArgs.target_altitude_m`：相对本地 Home 原点的正数高度。
-- `GoToArgs.north_m`：局部坐标系向北位移，单位为米。
-- `GoToArgs.east_m`：局部坐标系向东位移，单位为米。
-- `GoToArgs.altitude_m`：相对本地 Home 原点的正数高度。
-- `GoToArgs.acceptance_radius_m`：正数水平接受半径。
-- `HoldArgs.duration_s`：正数持续时间；`None` 表示保持到收到取消。
-- `RTLArgs` 和 `LandArgs`：无参数。
-
-业务 Contract 使用便于人理解的正高度。PX4 Adapter 负责转换为 NED 向下轴数值，
-调用方不得把原始 NED `z` 值当作 `altitude_m` 传入。
-
-PX4 `NAV_TAKEOFF.param7` 使用 AMSL 高度。真实 Backend 只能在
-`WorldState.home_position_wgs84` 有效时，按 `Home AMSL + target_altitude_m` 构造目标；
-不得把相对高度直接写入 `param7`。
-
-所有模型禁止未知字段、NaN 和无穷数。Geofence、最大高度、Authority、命令顺序和
-当前状态审批仍由 M4 Safety 负责。
+参数和坐标约定统一见[公开请求](tools_contract.md#请求)。内部强类型模型的可执行定义见 [skill_model.py](../src/flight_agent/contracts/models/skill_model.py)。内部 `HoldArgs` 仍保留持续到取消的历史语义，公开服务限制见工具定义；两者不能混用。Geofence、Authority 与当前状态审批由 Safety 负责。
 
 ## 已批准命令
 
@@ -72,9 +48,7 @@ REJECTED_BY_PX4
 非成功结果必须提供稳定的 `failure_code`，成功结果不得携带失败码。开始与结束时间
 必须带时区，并且结束时间不能早于开始时间。
 
-`PX4 ACK == ACCEPTED` 只代表协议层接受命令，不是任务步骤最终成功的证据。
-飞行动作服务负责动作完成判定，复用 PX4 Backend 的飞行状态终态判断；
-服务等待执行结果后返回成功或失败，不设置独立 Verifier。
+公开动作的完成判定与 ACK 边界统一见[功能定义](tools_contract.md#功能定义)。本节规定内部返回结果的结构，不另设独立 Verifier。
 
 ## 超时与取消
 
