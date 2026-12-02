@@ -33,6 +33,23 @@ scripts/start_baylands_task.sh
 
 终端 Ctrl-C 停止本入口创建的进程；退出进程不等于降落，先确认飞机已落地。浏览器当前没有网页急停接口。
 
+## 本地地点查询最小单元
+
+地图查询代码位于独立 `map/`，通过 `resolve_poi` 服务供 Agent 调用，不向 Agent 导入目录实现。接口与目录格式见[工具契约](../../contracts/tools_contract.md#resolve_poi)。当前默认目录为空，不含已核实建筑；查询应返回 `NOT_FOUND`，不能由模型猜测坐标。
+
+首次使用先运行 `bash scripts/build_workspace.sh --packages-select autonomous_flight_agent --symlink-install`。正式任务入口已装配查询进程；也可在加载 Jazzy 及 `communication/install/setup.bash` 后单独验证（两个终端使用相同 `ROS_DOMAIN_ID`）：
+
+```bash
+ros2 run autonomous_flight_agent resolve_poi_server
+```
+
+```bash
+ros2 service call /resolve_poi rosllm_srvs/srv/AtomicAction \
+  '{input: "{\"query\":\"未配置的建筑\"}", prev_output: ""}'
+```
+
+单独调用查询不启动仿真或飞机。自定义目录使用 `--catalog <绝对路径>`，同目录须有对应 `.sha256` 文件；完整校验失败时入口非零退出，不发布服务。已有正式任务入口运行时勿另启同名地图服务。Agent 主链验证范围见 [M7 U02a2a](../../plans/M7.md#u02a2a-地图查询最小接线2026-12-02)。
+
 ## 推流插件与内存
 
 Baylands 仿真入口自动调用 `build_gstreamer_plugin.sh`，校验冻结插件源码哈希后在 `artifacts/baylands/gstreamer_plugin/` 构建补丁副本，并优先加载该插件。使用已安装的 CMake、编译器及 Gazebo/GStreamer 开发库，不修改 PX4 源码或原插件；源码不匹配或构建失败时拒绝启动，不静默回退到有已知内存问题的原插件。构建来源及产物哈希见该目录的 `provenance.sha256`。

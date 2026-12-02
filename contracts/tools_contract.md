@@ -15,7 +15,7 @@
 | `land` | 降落并确认上锁 | [飞行动作](#飞行动作) | 已接入；[M5 受控 SITL](../plans/M5.md#4c-收口审查) |
 | `capture_photo` | 保存本次请求后的新照片及来源 | [拍照](#capture_photo)、[新鲜度](#采集有效性) | 已接入；[M6 交接](../plans/M6.md#t07b-唯一交接索引2026-11-19) |
 | `inspect_image` | 检测紧邻前项照片中的人物 | [图片检测](#inspect_image) | 已接入；固定场景范围见同上 M6 交接 |
-| `resolve_poi` | 按名称查询本地地点目录 | [地名查询](#resolve_poi) | 本地预设方案已确认；详细契约待评审，未实现 |
+| `resolve_poi` | 按名称查询本地地点目录 | [地名查询](#resolve_poi) | 已接入空目录未命中路径；[U02a2a 验证范围](../plans/M7.md#u02a2a-地图查询最小接线2026-12-02) |
 | `ask_for_information` | 向用户取得缺失的任务信息 | [待定义工具](#ask_for_information) | 仅有 M7 需求，接口未定义、未实现 |
 
 状态描述只涵盖所链接的验证范围，不代表一般可靠性或完整任务通过。新鲜度、输出字段和失败码以下方对应章节为准，索引不重复定义。
@@ -43,7 +43,7 @@ Agent 开发负责人定义任务所需能力、参数与结果语义、调用�
 | `takeoff`、`goto`、`hold`、`rtl`、`land` | 分别为同名服务 | [flight_atomic_action_server.py](../vehicle/adapters/ros2/flight_atomic_action_node.py) | 已接入 |
 | `capture_photo` | `capture_photo` | [capture_photo_server.py](../camera/adapters/ros2/capture_photo_node.py) | 已接入 |
 | `inspect_image` | `inspect_image` | [inspect_image_server.py](../perception/adapters/ros2/inspect_image_node.py) | 已接入 |
-| `resolve_poi` | `resolve_poi` | `map_tools/resolve_poi_server.py` | 本轮实施，验证记录见 M7 |
+| `resolve_poi` | `resolve_poi` | [map/entrypoints/resolve_poi_service.py](../map/entrypoints/resolve_poi_service.py) | 已接入，默认空目录 |
 | `ask_for_information` | 待 U02c1 定义 | 未定 | 未实现 |
 
 业务参数不允许携带服务地址、Authority 或安全限制。新增工具须同步服务提供方、Registry、白名单及正式装配；仅更新这张映射表不能证明生产接入。
@@ -388,7 +388,7 @@ Agent 串联验证须证明实际消费本轮照片；完整任务验收还须�
 
 ## resolve_poi
 
-状态：本地预设方案已确认；以下详细契约待评审，尚未实现。设计过程与前置缺口见 [M7 U02a1](../plans/M7.md#u02a1-查询契约草案2026-12-01)。
+状态：2026-12-02 用户确认接口，地图模块与 Agent 分开。查询与 ROS 接线已实现；当前仅交付空目录的未命中路径，边界和实际入口验证范围见 [U02a2a](../plans/M7.md#u02a2a-地图查询最小接线2026-12-02)。真实建筑命中及完整 U02a2 验收尚未完成。
 
 ### 功能定义
 
@@ -406,7 +406,7 @@ Agent 串联验证须证明实际消费本轮照片；完整任务验收还须�
 
 运行时只查询本地目录；名称来自原始 OSM 名称标签，别名须有原始标签或人工核对依据。目录制作不允许从模型输出补造地点，也不得为测试的特定指令写固定成功分支。查询对输入及目录名称执行 Unicode NFKC、首尾去空白、连续空白合并和 `casefold` 后作全名相等匹配；不做模糊搜索、翻译或子串匹配。不同 OSM 标识命中同一名称时全部返回，不取第一项。
 
-拟议调用链：
+已接入调用链（安装入口及默认空目录）：
 
 ```text
 [正式启动入口] --操作员配置的目录路径--> [ResolvePoiServer]
@@ -423,9 +423,9 @@ Agent 串联验证须证明实际消费本轮照片；完整任务验收还须�
 
 ### 数据来源与许可
 
-拟采用 OSM 原始对象的小范围冻结摘录，并保存下载 URL、获取时间 UTC、原始文件 SHA-256、OSM 对象类型/ID/版本及原始名称、坐标标签。具体摘录范围、对象及原始文件待 U01a1 确认后落地；尚无已交付的地点目录。
+非空目录采用 OSM 原始对象的小范围冻结摘录，并保存下载 URL、获取时间 UTC、原始文件 SHA-256、OSM 对象类型/ID/版本及原始名称、坐标标签。具体摘录范围、对象及原始文件待 U01a1 确认后落地；当前只交付空目录。
 
-目录及其来源清单保存在地图包的 `config/places.json`，与仿真模型来源分开。顶层字段为 `schema_version=1`、`matching_version=1`、`bounds`、`sources`、`places`；同名 `.sha256` 文件保存目录原始字节的 SHA-256。`bounds` 使用 `south/north/west/east` 的 WGS84 度数；仅空目录允许 null。每个来源记录 `source_url`、`fetched_at`（UTC）、原始文件 `sha256`；地点记录通过 `source_index` 引用来源，保存公开候选字段及原始名称/别名数组 `names`，不保存派生的 `matched_names`。目录标识采用内容哈希，不复用任务 ID。
+目录及其来源清单保存在 `map/config/places.json`，与仿真模型来源分开。顶层字段为 `schema_version=1`、`matching_version=1`、`bounds`、`sources`、`places`；同名 `.sha256` 文件保存目录原始字节的 SHA-256。`bounds` 使用 `south/north/west/east` 的 WGS84 度数；仅空目录允许 null。每个来源记录 `source_url`、`fetched_at`（UTC）、原始文件 `sha256`；地点记录通过 `source_index` 引用来源，保存公开候选字段及原始名称/别名数组 `names`，不保存派生的 `matched_names`。目录标识采用内容哈希，不复用任务 ID。
 
 本轮默认交付明确标注的空目录，`bounds=null`、`sources=[]`、`places=[]`；它只支持真实未命中路径，不代表已提供任何建筑。非空目录仍须 U01a1 来源与对应证据；仿真模型的 CC-BY-4.0 不替代 OSM 数据许可。
 
@@ -433,7 +433,7 @@ OSM 数据须保留 `© OpenStreetMap contributors`、[版权说明](https://www
 
 ### 请求与响应
 
-服务名拟为 `resolve_poi`。`input` 仅允许单个 JSON 对象 `{"query":"地点名称"}`；`query` 为归一化后 1–80 字符的非空文本，拒绝其他字段。`prev_output` 不参与查询，不能从中读取路径、地点或授权。目录路径、数据源、坐标和预算均不由模型指定。
+服务名为 `resolve_poi`。`input` 仅允许单个 JSON 对象 `{"query":"地点名称"}`；`query` 为归一化后 1–80 字符的非空文本，拒绝其他字段。`prev_output` 不参与查询，不能从中读取路径、地点或授权。目录路径、数据源、坐标和预算均不由模型指定。
 
 `output` 始终是 JSON 对象文本，不允许 NaN/Infinity；所有字段均存在：
 
@@ -473,7 +473,7 @@ way/relation 的代表点须由可追溯的原始几何生成并人工核对，�
 | 检索超过 1 秒本地单调时间预算 | false | `ERROR` | `QUERY_TIMEOUT` |
 | 运行中目录状态异常或内部异常 | false | `ERROR` | `SERVICE_ERROR` |
 
-1 秒是拟议本地检索预算，从服务回调收到请求开始计算，截止时及之后不能返回成功；不重试、不转在线查询。目录启动失败或 ROS 服务不可达时没有业务响应，由执行器保留现有 `ATOMIC_ACTION_UNAVAILABLE` 等诊断，不伪造 `NOT_FOUND`。
+本地检索预算为 1 秒，从回调进入查询函数开始计算，截止时及之后不能返回成功；不重试、不转在线查询。目录启动失败或 ROS 服务不可达时没有业务响应，由执行器保留现有 `ATOMIC_ACTION_UNAVAILABLE` 等诊断，不伪造 `NOT_FOUND`。
 
 `AMBIGUOUS` 和 `NOT_FOUND` 是业务结果，保留候选/空列表而非查询故障；外层 `success=false` 使现有执行器停止后续动作，并按[结果交付](rosllm_services.md#结果交付)保留原始结果。首版不实现自动消歧或续轮。`UNIQUE` 只表示该目录按当前匹配规则返回一个对象，不证明现实中唯一、已对应仿真建筑或任务完成。当前执行器不会校验后续飞行参数是否来自候选，因此不能把本契约当作运行时防错或飞行安全保证。
 
