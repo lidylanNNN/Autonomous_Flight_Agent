@@ -11,7 +11,7 @@
 
 ## 参数
 
-参数和坐标约定统一见[公开请求](tools_contract.md#请求)。内部强类型模型的可执行定义见 [skill_model.py](../src/flight_agent/contracts/models/skill_model.py)。内部 `HoldArgs` 仍保留持续到取消的历史语义，公开服务限制见工具定义；两者不能混用。Geofence、Authority 与当前状态审批由 Safety 负责。
+参数和坐标约定统一见[公开请求](tools_contract.md#请求)。内部强类型模型的可执行定义见 [skill_model.py](../vehicle/contracts/skill_model.py)。内部 `HoldArgs` 仍保留持续到取消的历史语义，公开服务限制见工具定义；两者不能混用。Geofence、Authority 与当前状态审批由 Safety 负责。
 
 ## 已批准命令
 

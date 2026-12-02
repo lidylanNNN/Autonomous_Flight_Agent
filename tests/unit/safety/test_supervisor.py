@@ -7,22 +7,22 @@ from types import SimpleNamespace
 
 import pytest
 
-from flight_agent.components.safety import SafetyExecutionGate, SafetySupervisor
-from flight_agent.components.tracing import TraceRecorder, TraceReplay
-from flight_agent.components.vehicle.flight_execution import MockFlightExecutionBackend
-from flight_agent.contracts import (
-    AtomicActionProposal,
+from evaluation.harness.mocks import MockFlightExecutionBackend
+from safety.components.supervisor import SafetySupervisor
+from safety.contracts.constraints import MissionConstraints, NedGeofence
+from safety.contracts.proposal_model import AtomicActionProposal
+from safety.contracts.safety_model import (
     ControlAuthority,
-    GlobalPosition,
-    MissionConstraints,
-    NedGeofence,
-    Px4ParameterReadError,
     SafetyDecision,
     SafetyDecisionType,
     SafetyReasonCode,
-    SkillExecutionStatus,
-    SkillName,
-    TakeoffArgs,
+)
+from safety.workflows.execution_gate import SafetyExecutionGate
+from tracing import TraceRecorder, TraceReplay
+from vehicle.contracts.px4_parameter_error import Px4ParameterReadError
+from vehicle.contracts.skill_model import SkillExecutionStatus, SkillName, TakeoffArgs
+from vehicle.contracts.world_state_model import (
+    GlobalPosition,
     Vector3,
     WorldState,
     WorldStateFreshness,
@@ -170,7 +170,7 @@ def test_execution_gate_allocates_identity_after_trace(tmp_path: Path, monkeypat
         allocated.append(True)
         return UUID(int=1)
 
-    monkeypatch.setattr('flight_agent.components.safety.execution_gate.uuid4', allocate)
+    monkeypatch.setattr('safety.workflows.execution_gate.uuid4', allocate)
     gate = SafetyExecutionGate(
         SafetySupervisor(FakeSpeedSource(), policy_version='m4-v1', clock=lambda: _NOW),
         backend, TraceRecorder(path), lambda: ControlAuthority.AGENT_ALLOWED,
@@ -204,7 +204,7 @@ def test_execution_gate_never_allocates_or_dispatches_without_recorded_approval(
     execute = AsyncMock(side_effect=AssertionError('must not dispatch'))
     allocate = Mock(side_effect=AssertionError('must not allocate'))
     monkeypatch.setattr(backend, 'execute', execute)
-    monkeypatch.setattr('flight_agent.components.safety.execution_gate.uuid4', allocate)
+    monkeypatch.setattr('safety.workflows.execution_gate.uuid4', allocate)
     path = tmp_path / 'trace.jsonl'
     recorder = TraceRecorder(path)
     if trace_fails:

@@ -1,6 +1,6 @@
 # ROS-LLM 服务契约
 
-本文件按服务组织 ROS 2 请求、响应与跨节点调用语义。可构建字段以 [rosllm_srvs/srv](../ros2_ws/src/rosllm_srvs/srv/) 为准；工具功能、业务 JSON 和具体工具到服务的映射统一见[工具契约](tools_contract.md)。
+本文件按服务组织 ROS 2 请求、响应与跨节点调用语义。可构建字段以 [rosllm_srvs/srv](../communication/rosllm_srvs/srv/) 为准；工具功能、业务 JSON 和具体工具到服务的映射统一见[工具契约](tools_contract.md)。
 
 主链装配与总体调用顺序见 [SPEC_DEV](../SPEC_DEV.md#4-ros-llm-对齐的目标调用链)。四种接口均已生成并被当前节点使用；接口类型存在不代表所有拟议工具已接入。
 
@@ -13,7 +13,7 @@
 
 ## Observation
 
-接口：[Observation.srv](../ros2_ws/src/rosllm_srvs/srv/Observation.srv)。提供方为 `observation_manager_node`，`RosEnv` 调用 `get_observation`。
+接口：[Observation.srv](../communication/rosllm_srvs/srv/Observation.srv)。提供方为 `observation_manager_node`，`RosEnv` 调用 `get_observation`。
 
 | 方向 | 字段 | 类型 | 语义 |
 |---|---|---|---|
@@ -29,7 +29,7 @@
 
 ## LLM
 
-接口：[LLM.srv](../ros2_ws/src/rosllm_srvs/srv/LLM.srv)。提供方为 `llm_node`，`RosAgent` 调用 `call_llm`。
+接口：[LLM.srv](../communication/rosllm_srvs/srv/LLM.srv)。提供方为 `llm_node`，`RosAgent` 调用 `call_llm`。
 
 | 方向 | 字段 | 类型 | 语义 |
 |---|---|---|---|
@@ -44,7 +44,7 @@ HTTP、网络、预算、截断或无效响应等失败均不得成为可派发�
 
 ## ExecuteBehavior
 
-接口：[ExecuteBehavior.srv](../ros2_ws/src/rosllm_srvs/srv/ExecuteBehavior.srv)。提供方为 `SequenceExecutor`，`RosEnv.step()` 调用 `execute_behavior`。
+接口：[ExecuteBehavior.srv](../communication/rosllm_srvs/srv/ExecuteBehavior.srv)。提供方为 `SequenceExecutor`，`RosEnv.step()` 调用 `execute_behavior`。
 
 | 方向 | 字段 | 类型 | 语义 |
 |---|---|---|---|
@@ -96,7 +96,7 @@ HTTP、网络、预算、截断或无效响应等失败均不得成为可派发�
 
 ## AtomicAction
 
-接口：[AtomicAction.srv](../ros2_ws/src/rosllm_srvs/srv/AtomicAction.srv)。调用方为 `SequenceExecutor`，服务提供方由具体工具决定。
+接口：[AtomicAction.srv](../communication/rosllm_srvs/srv/AtomicAction.srv)。调用方为 `SequenceExecutor`，服务提供方由具体工具决定。
 
 | 方向 | 字段 | 类型 | 语义 |
 |---|---|---|---|

@@ -4,19 +4,13 @@ from datetime import UTC, datetime
 
 import pytest
 
-from flight_agent.components.safety import (
-    check_battery,
-    check_home_reference,
-    check_system_health,
-)
-from flight_agent.contracts import (
-    GlobalPosition,
-    MissionConstraints,
-    NedGeofence,
-    SafetyReasonCode,
-    SkillName,
-    WorldState,
-)
+from safety.components.battery import check_battery
+from safety.components.health import check_system_health
+from safety.components.home import check_home_reference
+from safety.contracts.constraints import MissionConstraints, NedGeofence
+from safety.contracts.safety_model import SafetyReasonCode
+from vehicle.contracts.skill_model import SkillName
+from vehicle.contracts.world_state_model import GlobalPosition, WorldState
 
 
 def make_constraints(*, requires_home_position: bool = True) -> MissionConstraints:

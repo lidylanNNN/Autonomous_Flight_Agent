@@ -4,12 +4,12 @@
 
 ## 前置条件
 
-使用[冻结环境](../../manifests/environment.yaml)，并已构建 `ros2_ws`。真实模型调用使用项目现有 `.env` 配置；不在命令行、记录或页面粘贴密钥。先结束其他 PX4/XRCE 仿真。
+使用[冻结环境](../../manifests/environment.yaml)，并已在仓库根目录运行 `bash scripts/build_workspace.sh`。真实模型调用使用项目现有 `.env` 配置；不在命令行、记录或页面粘贴密钥。先结束其他 PX4/XRCE 仿真。
 
 首次获取 OpenRobotics 资源：
 
 ```bash
-python3 scripts/ros2_px4/prepare_baylands.py --fetch
+python3 simulation/scripts/prepare_baylands.py --fetch
 ```
 
 已下载时可以不带 `--fetch` 离线校验。来源版本、归档 SHA256、许可和世界参考以 [resources.json](../../configs/baylands/resources.json) 为准；资源和 Fuel 缓存保存在 `artifacts/baylands/`，不提交大型模型。网络较慢时下载会保留 `.part` 文件，可重试续传；哈希不符会拒绝启动。
@@ -46,7 +46,7 @@ Baylands 仿真入口自动调用 `build_gstreamer_plugin.sh`，校验冻结插�
 ```bash
 export ROS_DOMAIN_ID=89
 export GZ_PARTITION=afa_baylands_task
-scripts/ros2_px4/configure_m6_scene.sh target --world baylands
+simulation/scripts/configure_m6_scene.sh target --world baylands
 ```
 
 本轮实测入口、地图截图、飞行及检测证据见 [task_08 验证记录](../../plans/baylands.md#完整任务复验-task_08)。已验证的是指定观察点及存在人物的画面；HOG 同时有背景误检，不能用返回框数直接报告人数。YOLO 和区域扫描尚未接入。

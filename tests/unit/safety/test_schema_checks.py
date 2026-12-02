@@ -1,13 +1,10 @@
 '''M4 Proposal schema check unit tests.'''
 
-from flight_agent.components.safety import check_proposal_schema
-from flight_agent.contracts import (
-    AtomicActionProposal,
-    MissionConstraints,
-    NedGeofence,
-    SafetyReasonCode,
-    SkillName,
-)
+from safety.components.schema import check_proposal_schema
+from safety.contracts.constraints import MissionConstraints, NedGeofence
+from safety.contracts.proposal_model import AtomicActionProposal
+from safety.contracts.safety_model import SafetyReasonCode
+from vehicle.contracts.skill_model import SkillName
 
 
 def make_constraints(

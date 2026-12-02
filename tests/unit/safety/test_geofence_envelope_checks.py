@@ -5,22 +5,16 @@ from math import inf, nan
 
 import pytest
 
-from flight_agent.components.safety import (
+from safety.components.envelope import (
     check_controller_speed_limit,
     check_flight_envelope,
-    check_geofence,
     check_mission_radius,
 )
-from flight_agent.contracts import (
-    GoToArgs,
-    MissionConstraints,
-    NedGeofence,
-    SafetyReasonCode,
-    SkillName,
-    TakeoffArgs,
-    Vector3,
-    WorldState,
-)
+from safety.components.geofence import check_geofence
+from safety.contracts.constraints import MissionConstraints, NedGeofence
+from safety.contracts.safety_model import SafetyReasonCode
+from vehicle.contracts.skill_model import GoToArgs, SkillName, TakeoffArgs
+from vehicle.contracts.world_state_model import Vector3, WorldState
 
 
 def make_constraints() -> MissionConstraints:

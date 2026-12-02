@@ -2,7 +2,8 @@
 
 from pathlib import Path
 
-from flight_agent.contracts import MissionConstraints, SkillName
+from safety.contracts.constraints import MissionConstraints
+from vehicle.contracts.skill_model import SkillName
 
 
 def test_flight_safety_example_matches_constraints_contract() -> None:

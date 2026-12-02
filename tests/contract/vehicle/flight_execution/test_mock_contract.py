@@ -5,16 +5,13 @@ from datetime import UTC, datetime
 
 import pytest
 
-from flight_agent.components.vehicle.flight_execution import (
+from evaluation.harness.mocks import (
     MockExecutionOutcome,
     MockFlightExecutionBackend,
 )
-from flight_agent.contracts import (
-    ApprovedSkillCommand,
-    FlightExecutionBackendProtocol,
-    SkillExecutionStatus,
-    WorldState,
-)
+from vehicle.contracts.flight_execution_protocol import FlightExecutionBackendProtocol
+from vehicle.contracts.skill_model import ApprovedSkillCommand, SkillExecutionStatus
+from vehicle.contracts.world_state_model import WorldState
 
 
 def make_state() -> WorldState:

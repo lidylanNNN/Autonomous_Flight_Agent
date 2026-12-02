@@ -4,11 +4,11 @@ from datetime import UTC, datetime
 
 import pytest
 
-from flight_agent.components.safety import (
-    check_command_sequence,
-    check_vehicle_state,
-)
-from flight_agent.contracts import SafetyReasonCode, SkillName, WorldState
+from safety.components.sequence import check_command_sequence
+from safety.components.vehicle_state import check_vehicle_state
+from safety.contracts.safety_model import SafetyReasonCode
+from vehicle.contracts.skill_model import SkillName
+from vehicle.contracts.world_state_model import WorldState
 
 
 def make_state(

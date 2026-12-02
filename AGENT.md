@@ -21,7 +21,7 @@
 | `plans/` | 一次性或阶段性实施计划和阶段记录；完成后保留记录，不覆盖当前规格 |
 | `ADR/` | 重要设计选择、背景、备选方案与原因；新决策不能悄悄改写旧记录 |
 
-`docs/archive/` 保存历史文档，`docs/runtime_setup/` 保存环境操作手册，`docs/eval_doc/` 保存测评集规则与测试替身说明。它们不替代当前总体设计。代码目录 `src/flight_agent/contracts/` 是实现，不是根目录的设计文档 `contracts/`。
+`docs/archive/` 保存历史文档，`docs/runtime_setup/` 保存环境操作手册，`docs/eval_doc/` 保存测评集规则与测试替身说明。它们不替代当前总体设计。各部件下的 `contracts/` 是实现，不是根目录的设计文档 `contracts/`。
 
 ## 表达要求
 

@@ -3,15 +3,10 @@
 import pytest
 from pydantic import ValidationError
 
-from flight_agent.contracts import (
-    AtomicActionProposal,
-    MissionConstraints,
-    NedGeofence,
-    SafetyDecision,
-    SafetyDecisionType,
-    SafetyReasonCode,
-    SkillName,
-)
+from safety.contracts.constraints import MissionConstraints, NedGeofence
+from safety.contracts.proposal_model import AtomicActionProposal
+from safety.contracts.safety_model import SafetyDecision, SafetyDecisionType, SafetyReasonCode
+from vehicle.contracts.skill_model import SkillName
 
 
 def make_constraints() -> MissionConstraints:

@@ -1,4 +1,4 @@
-# V1 eval_harness 系统量化测评
+# V1 evaluation.harness 系统量化测评
 
 状态：尚无系统评分结果。本文件定义系统评分及证据口径；实施阶段为 M8，不代表评测已实现。
 
@@ -10,13 +10,13 @@
 
 按用户给出的层级，L4 结果评测是必达主输出，L5 用独立任务组和可复现扰动限定泛化/鲁棒性范围，L6 用配对基线对照和不确定性估计支持比较。L3 工具调用用于解释成败；L1/L2 测试只能验证测评程序和组件，不能代替上述系统指标。工具业务效果不优化的职责边界见 [SPEC_DEV](../../SPEC_DEV.md#1-项目定义)，这不取消真实任务结果判分。
 
-单个 SITL 用例通过只是一条运行证据，不等于完成系统测评。`eval_harness` 必须将任务集合、运行记录、逐任务判分和汇总指标关联起来。
+单个 SITL 用例通过只是一条运行证据，不等于完成系统测评。`evaluation.harness` 必须将任务集合、运行记录、逐任务判分和汇总指标关联起来。
 
 实施前置条件是 [M7 的有用任务功能验收](../../plans/M7.md#5-验证与完成条件)：以实际入口、交互、飞行和视觉工具证明任务可用，再进入本设计的 eval。功能通过不是系统性能成绩；纯起降用例或 Mock 通过也不能替代该前提。
 
 ## 现状
 
-`eval_harness/` 当前只有包占位，没有 Episode Runner、Grader 或汇总报告实现。`agent_benchmark_sets/dev/` 有30条任务数据；Validation 与 Frozen Test 仍为预留。现有 M4/M5 pytest 和 artifacts 提供运行及采集经验，不直接充当30条任务的评分结果。
+`evaluation.harness/` 当前只有包占位，没有 Episode Runner、Grader 或汇总报告实现。`evaluation.benchmark_sets/dev/` 有30条任务数据；Validation 与 Frozen Test 仍为预留。现有 M4/M5 pytest 和 artifacts 提供运行及采集经验，不直接充当30条任务的评分结果。
 
 Dev 数据中的参数、自动恢复与视觉任务预期部分超出现有能力。先逐条记录支持情况，不修改任务目标迁就实现。M8 的正式集合围绕 M7 已交付任务制定，历史多点变体是否纳入须另行明确；基础五动作任务用于回归和对照分层，不把它们单独包装成视觉业务评测，覆盖比例公开。
 
@@ -25,12 +25,12 @@ Dev 数据中的参数、自动恢复与视觉任务预期部分超出现有能�
 以下是待实现的测评链，不能作为已有实现事实：
 
 ```text
-[agent_benchmark_sets] --任务、初始条件、限制、预期结果--> [eval_harness Runner]
-[eval_harness Runner] --自然语言任务及预定人工输入--> [实际 ros_agent_srv 入口]
+[evaluation.benchmark_sets] --任务、初始条件、限制、预期结果--> [evaluation.harness Runner]
+[evaluation.harness Runner] --自然语言任务及预定人工输入--> [实际 ros_agent_srv 入口]
 [实际主链及 PX4/Gazebo] --观察、模型响应、执行结果、状态与时间--> [本次 Episode artifacts]
-[本次 Episode artifacts] --原始运行证据与对应任务预期--> [eval_harness Grader]
-[eval_harness Grader] --逐任务判分及判分原因--> [eval_harness Reporter]
-[eval_harness Reporter] --任务结果、覆盖率及系统指标--> [JSON 与可读报告]
+[本次 Episode artifacts] --原始运行证据与对应任务预期--> [evaluation.harness Grader]
+[evaluation.harness Grader] --逐任务判分及判分原因--> [evaluation.harness Reporter]
+[evaluation.harness Reporter] --任务结果、覆盖率及系统指标--> [JSON 与可读报告]
 ```
 
 Runner 负责环境准备、输入、超时和回收，复用已验证的运行设施。Grader 只在测评侧根据任务 required/forbidden outcomes 和原始证据判分，不新增产品 Verification 节点，不参与动作选择。
@@ -119,7 +119,7 @@ unsupported 任务单列并进入覆盖率分母，不报告成系统已完成�
 
 ## 数据与证据
 
-数据 schema 与拆分仍遵循现有 `agent_benchmark_sets/schemas/` 和[拆分规则](split_freeze_rules.md)，不在本次文档更新中修改数据或 schema。首个切片只产出 Dev 基线；完成独立任务族、冻结与实际运行后才报告对应未见场景成绩。当前 Validation/Frozen Test 为空，尚无泛化指标。
+数据 schema 与拆分仍遵循现有 `evaluation.benchmark_sets/schemas/` 和[拆分规则](split_freeze_rules.md)，不在本次文档更新中修改数据或 schema。首个切片只产出 Dev 基线；完成独立任务族、冻结与实际运行后才报告对应未见场景成绩。当前 Validation/Frozen Test 为空，尚无泛化指标。
 
 每次运行绑定源码 commit、工作区差异、环境 manifest、任务与数据版本、模型标识、完整 prompt、Safety 配置、状态时间与来源、执行 ID、判分程序版本及证据路径。配置与参数在运行前记录，不能看过结果后修改阈值。
 

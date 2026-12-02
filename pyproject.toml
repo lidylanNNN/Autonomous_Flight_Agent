@@ -1,5 +1,5 @@
 [project]
-name = "autonomous-flight-agent"
+name = "autonomous_flight_agent"
 version = "0.0.0"
 description = "Mission-level autonomous flight agent built around ROS2, PX4, Gazebo, deterministic safety, verification, and evaluation."
 readme = "README.md"
@@ -12,14 +12,28 @@ dependencies = [
 ]
 
 [project.scripts]
-flight-agent-trace-replay = "flight_agent.entrypoints.trace_replay_cli:main"
+flight-agent-trace-replay = "tracing.entrypoints.trace_replay_cli:main"
+
+ros_agent_srv = "agent.entrypoints.ros_agent_srv:main"
+llm_node = "agent.entrypoints.llm_service:main"
+sequence_executor = "behavior_executor.entrypoints.sequence_executor:main"
+observation_manager_node = "vehicle.entrypoints.observation_service:main"
+flight_atomic_action_server = "vehicle.entrypoints.flight_action_service:main"
+px4_world_state_adapter = "vehicle.entrypoints.world_state:main"
+m3_scripted_flight = "vehicle.entrypoints.m3_scripted_flight:main"
+capture_photo_server = "camera.entrypoints.capture_photo_service:main"
+inspect_image_server = "perception.entrypoints.inspect_image_service:main"
+resolve_poi_server = "map.entrypoints.resolve_poi_service:main"
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-where = ["src"]
+where = ["."]
+include = ["agent*", "behavior_executor*", "safety*", "vehicle*", "camera*", "perception*", "map", "map.*", "tracing*", "evaluation", "evaluation.harness", "evaluation.harness.*"]
+exclude = ["tests*", "communication*", "artifacts*", "plans*", "docs*", "configs*", "manifests*"]
+namespaces = false
 
 [project.optional-dependencies]
 dev = [
@@ -35,10 +49,21 @@ target-version = "py312"
 [tool.mypy]
 python_version = "3.12"
 strict = true
-packages = ["flight_agent"]
+packages = [
+    "safety", "vehicle.contracts", "vehicle.components.world_state_aggregator", "tracing",
+    "behavior_executor.components", "behavior_executor.contracts", "behavior_executor.workflows",
+    "agent.components", "agent.workflows", "camera.components", "camera.contracts", "camera.workflows",
+    "perception.components", "perception.contracts", "perception.workflows", "map.components",
+]
+follow_imports = "silent"
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-m 'not sitl'"
 markers = ["sitl: starts real PX4/Gazebo and ROS services; run explicitly with -m sitl"]
+
+[tool.setuptools.package-data]
+agent = ["config/*.yaml"]
+map = ["config/*.json", "config/*.sha256"]

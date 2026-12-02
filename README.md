@@ -74,3 +74,29 @@ Current implemented foundations include:
 ## Evaluation Boundary
 
 Planned metrics such as Task Success, Hard Safety Violation Rate, and Recovery Success are not claimed results yet. They must be replaced by real numbers from versioned evaluation reports, tied to a Git commit, environment manifest, model/prompt version, safety policy version, PX4 commit, and frozen mission set.
+
+## Module layout and build
+
+The repository is organized by robot capability: `agent`, `behavior_executor`,
+`safety`, `vehicle`, `camera`, `perception`, `map`, and `tracing`.
+Each capability keeps its ROS nodes under `adapters/ros2`, concrete helpers under
+`components`, orchestration under `workflows`, and executable lifecycle code
+(including node creation) under `entrypoints`. Layers are created only when used.
+Shared messages and protocol translation live in `communication`.
+
+From the repository root:
+
+```bash
+bash scripts/build_workspace.sh
+source /opt/ros/jazzy/setup.bash
+source communication/install/setup.bash
+bash scripts/test_workspace.sh -q tests
+```
+
+All Python executables are registered in the ROS package `autonomous_flight_agent`;
+for example `ros2 run autonomous_flight_agent ros_agent_srv`. The executable names
+and ROS service contracts are unchanged. UI launchers remain
+`scripts/start_operator_ui.sh` and `scripts/start_baylands_task.sh`.
+The default regression command excludes tests marked `sitl`; live paid-model tests
+still require explicit opt-in. Migration details and evidence are in
+[the refactor record](plans/robot-system-refactor.md).

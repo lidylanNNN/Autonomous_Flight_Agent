@@ -27,7 +27,7 @@ ROS 2 Humble。
 执行：
 
 ```bash
-python scripts/ros2_px4/check_runtime_health.py
+python scripts/check_runtime_health.py
 ```
 
 该脚本检查：
@@ -48,17 +48,16 @@ ROS 2 Jazzy Setup Path
 首次构建 Workspace 后，在一个终端启动 Runtime：
 
 ```bash
-cd ros2_ws
+bash scripts/build_workspace.sh
 source /opt/ros/jazzy/setup.bash
-colcon build --symlink-install --packages-up-to px4_msgs px4_msgs_old translation_node
-cd ..
-scripts/ros2_px4/start_simulation.sh
+source communication/install/setup.bash
+simulation/scripts/start_simulation.sh
 ```
 
 默认启动 `x500`；选择冻结版本已有的前视单目机型时，在上述启动位置运行：
 
 ```bash
-scripts/ros2_px4/start_simulation.sh --model x500_mono_cam
+simulation/scripts/start_simulation.sh --model x500_mono_cam
 ```
 
 `--model` 只接受 `x500` 和 `x500_mono_cam`，非法参数在创建进程前以退出码 2 失败；`--help` 显示用法。两种机型均沿用 `HEADLESS=1` 和既有仿真参数配置。相机机型启动不代表已取得有效图像，图像接入按 [M6 T02](../../plans/M6.md#51-环境出图第-1-日6-小时)验证。
@@ -68,13 +67,13 @@ scripts/ros2_px4/start_simulation.sh --model x500_mono_cam
 在另一个终端检查 Topic：
 
 ```bash
-scripts/ros2_px4/smoke_test_topics.sh
+scripts/smoke_test_topics.sh
 ```
 
 在单独终端启动 M2 WorldState Node：
 
 ```bash
-scripts/ros2_px4/run_px4_world_state_adapter.sh
+scripts/run_px4_world_state_adapter.sh
 ```
 
 Launcher 会把 uv 管理的 Pydantic 2 环境暴露给 ROS 2 System Python。Ubuntu
@@ -106,7 +105,7 @@ ln -s "$test_temp_source/test_temp_upstream" "$test_temp_replay/test_temp_upstre
 ln -s "$test_temp_source/warehouse_px4_ground.sdf" "$test_temp_replay/warehouse_px4_ground.sdf"
 printf '%s' "$test_temp_replay" > /tmp/test_temp_e01b1_dir
 source /opt/ros/jazzy/setup.bash
-source ros2_ws/install/setup.bash
+source communication/install/setup.bash
 /usr/bin/python3 "$test_temp_source/test_temp_warehouse_ground.py"
 ```
 
@@ -120,14 +119,14 @@ source ros2_ws/install/setup.bash
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-source ros2_ws/install/setup.bash
-/usr/bin/python3 scripts/ros2_px4/prepare_m7_warehouse.py --fetch
+source communication/install/setup.bash
+/usr/bin/python3 simulation/scripts/prepare_m7_warehouse.py --fetch
 export ROS_DOMAIN_ID=79
 export GZ_PARTITION=afa_m7_e01b2a_manual
-scripts/ros2_px4/start_simulation.sh --model x500_mono_cam --world m7-warehouse
+simulation/scripts/start_simulation.sh --model x500_mono_cam --world m7-warehouse
 ```
 
-另两个终端加载相同 ROS 环境及相同的 `ROS_DOMAIN_ID`、`GZ_PARTITION`，分别运行 `scripts/ros2_px4/start_camera_bridge.sh` 和 `scripts/ros2_px4/run_px4_world_state_adapter.sh`。若要保存状态证据，启动状态适配器前设置 `FLIGHT_AGENT_TRACE_PATH` 为本轮新建目录中的 `world.jsonl`。用实际场景响应、相机消息和新鲜地面状态判断就绪；启动日志不代替这些检查。结束时停止桥及状态适配器，并在仿真终端按 Ctrl-C。
+另两个终端加载相同 ROS 环境及相同的 `ROS_DOMAIN_ID`、`GZ_PARTITION`，分别运行 `camera/scripts/start_camera_bridge.sh` 和 `scripts/run_px4_world_state_adapter.sh`。若要保存状态证据，启动状态适配器前设置 `FLIGHT_AGENT_TRACE_PATH` 为本轮新建目录中的 `world.jsonl`。用实际场景响应、相机消息和新鲜地面状态判断就绪；启动日志不代替这些检查。结束时停止桥及状态适配器，并在仿真终端按 Ctrl-C。
 
 启动器以 PX4 的 `-d` 模式运行，两种世界均保留正常飞控日志及信号退出，但不提供本地 `pxh>` 交互输入。这样避免非交互后台输入为 EOF 时的提示符忙循环；参数等操作继续使用现有 PX4 客户端。根因、短时对照和两种世界地面复验见 [日志问题修复记录](../../plans/M7_eval_history.md#12-px4-提示符日志问题定位与修复2026-11-23)。不要靠保持验证器输入管道打开或过滤日志来替代该修复。
 
@@ -145,15 +144,15 @@ scripts/ros2_px4/start_simulation.sh --model x500_mono_cam --world m7-warehouse
 
 ```bash
 GZ_SIM_RESOURCE_PATH="$PWD/configs/m6/models${GZ_SIM_RESOURCE_PATH:+:$GZ_SIM_RESOURCE_PATH}" \
-  scripts/ros2_px4/start_simulation.sh --model x500_mono_cam
+  simulation/scripts/start_simulation.sh --model x500_mono_cam
 ```
 
 等待实际 Gazebo 世界及 PX4 就绪，保持飞机在地面；终端二在仓库根目录选择场景：
 
 ```bash
-scripts/ros2_px4/configure_m6_scene.sh target
+simulation/scripts/configure_m6_scene.sh target
 # 切换到无目标配置；需要恢复时再次运行 target
-scripts/ros2_px4/configure_m6_scene.sh empty
+simulation/scripts/configure_m6_scene.sh empty
 ```
 
 配置脚本先检查本地资源哈希，再查询世界、移除同名旧目标，按参数决定是否创建人物。脚本只报告服务接受请求，实际实体以世界查询为准：
@@ -190,12 +189,12 @@ gz service -s /world/default/scene/info \
 在前述 M6 相机仿真与 `target` 场景就绪后，另开终端，在仓库根目录运行：
 
 ```bash
-scripts/ros2_px4/start_camera_bridge.sh
+camera/scripts/start_camera_bridge.sh
 ```
 
 入口只支持 `default` 世界和 `x500_mono_cam_0` 实例，不接受配置参数；`--help` 查看用法。运行依赖为系统 ROS Jazzy 的 `ros_gz_bridge`、`sensor_msgs`、`rosgraph_msgs`，脚本加载 `/opt/ros/jazzy/setup.bash` 并逐项检查。验证版本、影响与回滚见 [T02a 记录](../../plans/M6.md#t02a-恢复实施图像桥接2026-11-17)。
 
-映射与 QoS 以 [camera_bridge.yaml](../../scripts/ros2_px4/camera_bridge.yaml) 为唯一配置来源：图像及参数使用 `SENSOR_DATA`，时钟使用 `CLOCK`；三个映射均为 `GZ_TO_ROS`。不启动第二个桥接或其他 `/clock` 发布者；操作员退出桥接终端即停止转发，仿真需在原终端另行停止。启动日志只表示桥接创建，必须检查实际消息：
+映射与 QoS 以 [camera_bridge.yaml](../../camera/config/camera_bridge.yaml) 为唯一配置来源：图像及参数使用 `SENSOR_DATA`，时钟使用 `CLOCK`；三个映射均为 `GZ_TO_ROS`。不启动第二个桥接或其他 `/clock` 发布者；操作员退出桥接终端即停止转发，仿真需在原终端另行停止。启动日志只表示桥接创建，必须检查实际消息：
 
 ```bash
 source /opt/ros/jazzy/setup.bash
@@ -210,25 +209,25 @@ ros2 topic echo /camera/image_raw --field header --once --qos-reliability best_e
 
 ## M6 T03c Agent 拍照验证
 
-从当前源码重新构建 `agent_comm`、`behavior_executor`、`observation_manager`、`flight_agent_ros` 后，在仓库根目录执行下列命令。它会启动并清理本轮仿真和生产节点，经真实模型运行拍照及暂停后的失败两轮，沿用现有累计预算；运行前停止其他仿真及同名节点。证据范围与结果见 [T03c 记录](../../plans/M6.md#t03c-agent-拍照接入2026-11-18)。
+从当前源码运行 `bash scripts/build_workspace.sh` 后，在仓库根目录执行下列命令。它会启动并清理本轮仿真和生产节点，经真实模型运行拍照及暂停后的失败两轮，沿用现有累计预算；运行前停止其他仿真及同名节点。证据范围与结果见 [T03c 记录](../../plans/M6.md#t03c-agent-拍照接入2026-11-18)。
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-source ros2_ws/install/setup.bash
+source communication/install/setup.bash
 source .env
-export PYTHONPATH="$PWD/.venv/lib/python3.12/site-packages:$PWD/ros2_ws/src/flight_agent_ros:$PWD/src:/usr/lib/python3/dist-packages:$PYTHONPATH"
+export PYTHONPATH="$PWD/.venv/lib/python3.12/site-packages:$PWD:/usr/lib/python3/dist-packages:$PYTHONPATH"
 export ROS_LOG_DIR="$PWD/artifacts/m6_t03c/live_ros_logs"
-FLIGHT_M6_LIVE_API=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest ros2_ws/src/behavior_executor/test/test_agent_capture_sitl.py -m sitl -q -s -o addopts= -p no:cacheprovider
+FLIGHT_M6_LIVE_API=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest tests/sitl/agent_round/test_agent_capture_sitl.py -m sitl -q -s -o addopts= -p no:cacheprovider
 ```
 
 ## M6 T03b 拍照服务
 
-在前述相机仿真、场景与桥接运行后，于仓库根目录加载 ROS 与工作区环境，启动拍照服务。首次使用新增入口前，在 `ros2_ws` 中执行 `colcon build --packages-select flight_agent_ros --symlink-install`，再回到仓库根目录。
+在前述相机仿真、场景与桥接运行后，于仓库根目录加载 ROS 与工作区环境，启动拍照服务。首次使用新增入口前，在仓库根目录执行 `bash scripts/build_workspace.sh --packages-select autonomous_flight_agent`。
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-source ros2_ws/install/setup.bash
-ros2 run flight_agent_ros capture_photo_server --output-dir artifacts/photos
+source communication/install/setup.bash
+ros2 run autonomous_flight_agent capture_photo_server --output-dir artifacts/photos
 ```
 
 另开已加载上述环境的终端调用：
@@ -239,16 +238,16 @@ ros2 service call /capture_photo rosllm_srvs/srv/AtomicAction "{input: '{}', pre
 
 只有 `success=true` 才使用返回的 `image_path` 和 `metadata_path`；图片、配套 JSON 与哈希含义见[拍照服务契约](../../contracts/tools_contract.md#capture_photo)。服务不需要重新安装已有依赖；必须持续收到相机、时钟和有效 PX4 局部位置，启动服务本身不代表已能拍照。仿真重启时按 T02b 要求停止旧桥接和拍照服务，再在新仿真就绪后重启，不沿用旧缓存。
 
-源码测试为 `ros2_ws/src/flight_agent_ros/test/test_capture_photo_server.py`，直接检查正式业务代码。真实地面验证为同目录 `test_capture_photo_sitl.py`，显式通过 pytest 的 `-m sitl` 执行；它会自行启动与清理仿真、桥接和服务，运行前停止其他同类进程。结果与原始证据目录见 [M6 T03b 记录](../../plans/M6.md#t03b-正式拍照服务2026-11-18)。本阶段仍未接入 Agent 或检测服务。
+源码测试为 `tests/ros/vehicle/test_capture_photo_server.py`，直接检查正式业务代码。真实地面验证为同目录 `test_capture_photo_sitl.py`，显式通过 pytest 的 `-m sitl` 执行；它会自行启动与清理仿真、桥接和服务，运行前停止其他同类进程。结果与原始证据目录见 [M6 T03b 记录](../../plans/M6.md#t03b-正式拍照服务2026-11-18)。本阶段仍未接入 Agent 或检测服务。
 
 ## M6 T04b 图片检测服务
 
-首次使用时，在 `ros2_ws` 中加载 Jazzy 环境并执行 `colcon build --packages-select flight_agent_ros --symlink-install`。使用系统 Python/OpenCV 环境，不将 uv 的 NumPy 置于系统包之前。回到仓库根目录，加载环境后启动：
+首次使用时，在仓库根目录执行 `bash scripts/build_workspace.sh --packages-select autonomous_flight_agent`。使用系统 Python/OpenCV 环境，不将 uv 的 NumPy 置于系统包之前。回到仓库根目录，加载环境后启动：
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-source ros2_ws/install/setup.bash
-ros2 run flight_agent_ros inspect_image_server --photo-root artifacts/photos
+source communication/install/setup.bash
+ros2 run autonomous_flight_agent inspect_image_server --photo-root artifacts/photos
 ```
 
 照片根目录必须对应拍照服务的 `--output-dir` 且已存在。请求 `input` 为 `{"target_class":"person"}`，`prev_output` 必须原样传入一次成功拍照返回的完整 `output` JSON；字段、错误和预算见[检测服务契约](../../contracts/tools_contract.md#inspect_image)。未检出仍成功，工具故障返回失败。Agent 串联验证见下方 T04c。
@@ -258,18 +257,18 @@ ros2 run flight_agent_ros inspect_image_server --photo-root artifacts/photos
 ```bash
 export ROS_DOMAIN_ID=74
 export ROS_LOG_DIR="$PWD/artifacts/m6_t04b/ros_logs"
-export PYTHONPATH="$PWD/ros2_ws/src/flight_agent_ros:$PYTHONPATH"
-/usr/bin/python3 -m pytest -q ros2_ws/src/flight_agent_ros/test/test_inspect_image_server.py ros2_ws/src/flight_agent_ros/test/test_inspect_image_entrypoint.py ros2_ws/src/flight_agent_ros/test/test_capture_photo_server.py
+export PYTHONPATH="$PWD:$PYTHONPATH"
+/usr/bin/python3 -m pytest -q tests/ros/vehicle/test_inspect_image_server.py tests/ros/vehicle/test_inspect_image_entrypoint.py tests/ros/vehicle/test_capture_photo_server.py
 ```
 
 正式入口用例需要本地 T03b 证据照片，缺失时明确跳过；不能把跳过算作实际服务通过。用例自行启停检测进程，不启动仿真或飞行；复用真实已保存照片的证据范围与构造故障范围见 [T04b 记录](../../plans/M6.md#t04b-独立检测服务2026-11-18)。
 
 ## M6 T04d 逐项结果交付
 
-重建 `agent_comm` 和 `behavior_executor` 后，按原方式启动有人入口。结果目录默认是启动目录下的 `artifacts/behavior_results`；可指定：
+重建 `autonomous_flight_agent` 后，按原方式启动有人入口。结果目录默认是启动目录下的 `artifacts/behavior_results`；可指定：
 
 ```bash
-ros2 run agent_comm ros_agent_srv --ros-args -p behavior_result_dir:=/绝对路径/behavior_results
+ros2 run autonomous_flight_agent ros_agent_srv --ros-args -p behavior_result_dir:=/绝对路径/behavior_results
 ```
 
 每轮执行结束后，终端显示逐项原始输出和“行为结果文件”的绝对路径。打开该 JSON，按步骤序号读取原始 `output`，用 `photo_id` 关联图片和检测结果；图片及采集时间、位置仍从拍照输出引用的原图和元数据读取。后续动作不覆盖已有步骤，失败轮也保留已返回的结果。`BEHAVIOR_RESULT_SAVE_FAILED` 表示落盘未成功，此时不能把残留文件当作正式交付。字段与边界只在 [T04d 契约](../../contracts/rosllm_services.md#结果交付)定义。
@@ -282,7 +281,7 @@ ros2 run agent_comm ros_agent_srv --ros-args -p behavior_result_dir:=/绝对路�
 
 ```bash
 export ROS_LOG_DIR="$PWD/artifacts/m6_t05a/live_ros_logs"
-FLIGHT_M6_LIVE_API=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest ros2_ws/src/behavior_executor/test/test_agent_visual_sitl.py -m sitl -k single -q -s -o addopts= -p no:cacheprovider
+FLIGHT_M6_LIVE_API=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest tests/sitl/agent_round/test_agent_visual_sitl.py -m sitl -k single -q -s -o addopts= -p no:cacheprovider
 ```
 
 运行前停止其他同名仿真和节点。用例自行启停实际生产进程，沿用累计模型预算，临时设置并恢复限速、心跳及低空 RTL 参数。输入和判据在调用前保存为 `test_temp_case.json`；证据位于 `artifacts/m6_t05a/<时间>/`，正式交付在其 `behavior_results/` 下。结果和证据边界以 [T05a 记录](../../plans/M6.md#t05a-单点飞行视觉闭环2026-11-18)为准。
@@ -293,7 +292,7 @@ FLIGHT_M6_LIVE_API=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest
 
 ```bash
 export ROS_LOG_DIR="$PWD/artifacts/m6_t05b/live_ros_logs"
-FLIGHT_M6_LIVE_API=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest ros2_ws/src/behavior_executor/test/test_agent_visual_sitl.py -m sitl -k two_points -q -s -o addopts= -p no:cacheprovider
+FLIGHT_M6_LIVE_API=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest tests/sitl/agent_round/test_agent_visual_sitl.py -m sitl -k two_points -q -s -o addopts= -p no:cacheprovider
 ```
 
 复用上节进程启停、参数恢复及累计预算。P1/P2 定义见[场景配置](../../configs/m6/README.md#预定观察点)；用例在调用前固定八动作输入、P1/P2 接受半径与独立判据。证据位于 `artifacts/m6_t05b/<时间>/`，各点飞行证据分别位于 `test_temp_P1/`、`test_temp_P2/`，正式交付在 `behavior_results/`。结果与边界见 [T05b 记录](../../plans/M6.md#t05b-两点飞行视觉闭环2026-11-18)。
@@ -306,7 +305,7 @@ FLIGHT_M6_LIVE_API=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest
 
 ```bash
 export ROS_LOG_DIR="$PWD/artifacts/m6_t06a/live_ros_logs"
-FLIGHT_M6_LIVE_API=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest ros2_ws/src/behavior_executor/test/test_agent_visual_sitl.py -m sitl -k no_target -q -s -o addopts= -p no:cacheprovider
+FLIGHT_M6_LIVE_API=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest tests/sitl/agent_round/test_agent_visual_sitl.py -m sitl -k no_target -q -s -o addopts= -p no:cacheprovider
 ```
 
 复用 T05a 单点任务及进程清理、参数恢复和累计预算。用例在地面选择已有 `empty` 配置并保存实际世界查询，确认没有人物实体后才启动任务；空场景真值不传入模型或检测器。判据在模型调用前固定：真实新图、检测成功且数量为零、原始结果及图片引用交付、实际返航落地上锁。证据位于 `artifacts/m6_t06a/<时间>/`，结果及边界见 [T06a 记录](../../plans/M6.md#t06a-无目标飞行视觉验证2026-11-18)。
@@ -318,10 +317,10 @@ FLIGHT_M6_LIVE_API=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest
 ```bash
 mkdir -p artifacts/m6_t06b
 export ROS_LOG_DIR="$PWD/artifacts/m6_t06b/ros_logs"
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest ros2_ws/src/behavior_executor/test/test_capture_failure_round.py -k 'no_frame or stale_frame or save_failure' -q -o addopts= -p no:cacheprovider --basetemp="artifacts/m6_t06b/test_temp_run_$(date -u +%Y%m%dT%H%M%S)"
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest tests/integration/agent_round/test_capture_failure_round.py -k 'no_frame or stale_frame or save_failure' -q -o addopts= -p no:cacheprovider --basetemp="artifacts/m6_t06b/test_temp_run_$(date -u +%Y%m%dT%H%M%S)"
 ```
 
-用例以构造消息运行正式采集服务、ROS 执行器和有人主入口，验证无新图、过期源时间图片及 PNG 写入失败。模型回复固定，后续检测/返航是计数探针，不运行 Gate、Backend 或飞行。每个用例目录保存固定输入、Trace、正式失败结果、终端输出、调用记录和源码哈希；证据边界与结果见 [T06b 记录](../../plans/M6.md#t06b-采集失败传播验证2026-11-18)。已有采集边界回归位于 `ros2_ws/src/flight_agent_ros/test/test_capture_photo_server.py`。
+用例以构造消息运行正式采集服务、ROS 执行器和有人主入口，验证无新图、过期源时间图片及 PNG 写入失败。模型回复固定，后续检测/返航是计数探针，不运行 Gate、Backend 或飞行。每个用例目录保存固定输入、Trace、正式失败结果、终端输出、调用记录和源码哈希；证据边界与结果见 [T06b 记录](../../plans/M6.md#t06b-采集失败传播验证2026-11-18)。已有采集边界回归位于 `tests/ros/vehicle/test_capture_photo_server.py`。
 
 ## M6 T06c 检测失败传播验证
 
@@ -331,7 +330,7 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest ros2_ws/src/behavior
 mkdir -p artifacts/m6_t06c
 export ROS_DOMAIN_ID=76
 export ROS_LOG_DIR="$PWD/artifacts/m6_t06c/ros_logs"
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest ros2_ws/src/behavior_executor/test/test_capture_failure_round.py -k 'inspect_unavailable or detector' -q -o addopts= -p no:cacheprovider --basetemp="artifacts/m6_t06c/test_temp_run_$(date -u +%Y%m%dT%H%M%S)"
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest tests/integration/agent_round/test_capture_failure_round.py -k 'inspect_unavailable or detector' -q -o addopts= -p no:cacheprovider --basetemp="artifacts/m6_t06c/test_temp_run_$(date -u +%Y%m%dT%H%M%S)"
 ```
 
 用例先由正式采集服务保存构造消息产生的新照片，再注入检测服务未发布、工具子进程启动失败或运行超时。子进程超时保留正式五秒预算，使用真实休眠进程验证回收；不运行 HOG 推理。固定模型回复仍包含返航，返航服务为计数探针。照片引用、失败步骤、原始输出、零后续调用和子进程退出记录均写入用例目录；详细边界及结果见 [T06c 记录](../../plans/M6.md#t06c-检测失败传播验证2026-11-18)。去掉 `-k` 可同时运行 T06b/T06c 六例。真实工具空结果回归沿用 T04b 的系统 Python 环境和检测服务测试。
@@ -347,14 +346,14 @@ export TEST_TEMP_M6_T07A_DIR="$PWD/artifacts/m6_t07a/$(date -u +%Y%m%dT%H%M%S)"
 mkdir -p "$TEST_TEMP_M6_T07A_DIR"
 export ROS_DOMAIN_ID=76
 export ROS_LOG_DIR="$TEST_TEMP_M6_T07A_DIR/live_ros_logs"
-FLIGHT_M6_LIVE_API=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest ros2_ws/src/behavior_executor/test/test_agent_visual_sitl.py -m sitl -q -s -o addopts= -p no:cacheprovider --junitxml="$TEST_TEMP_M6_T07A_DIR/test_temp_live_junit.xml"
+FLIGHT_M6_LIVE_API=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest tests/sitl/agent_round/test_agent_visual_sitl.py -m sitl -q -s -o addopts= -p no:cacheprovider --junitxml="$TEST_TEMP_M6_T07A_DIR/test_temp_live_junit.xml"
 ```
 
 无论真实集合是否通过，保留其退出码与全部失败，随后执行原定替身故障集合，不自动重跑失败项：
 
 ```bash
 export ROS_LOG_DIR="$TEST_TEMP_M6_T07A_DIR/fault_ros_logs"
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest ros2_ws/src/behavior_executor/test/test_capture_failure_round.py -q -o addopts= -p no:cacheprovider --basetemp="$TEST_TEMP_M6_T07A_DIR/test_temp_fault_cases" --junitxml="$TEST_TEMP_M6_T07A_DIR/test_temp_fault_junit.xml"
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest tests/integration/agent_round/test_capture_failure_round.py -q -o addopts= -p no:cacheprovider --basetemp="$TEST_TEMP_M6_T07A_DIR/test_temp_fault_cases" --junitxml="$TEST_TEMP_M6_T07A_DIR/test_temp_fault_junit.xml"
 ```
 
 真实用例仍把逐轮证据写入 T05a/T05b/T06a 原目录，终端 `Evidence:` 行提供对应路径；替身结果独立放入本轮目录。输入及判据不变，累计模型预算、参数恢复和退出清理沿用各用例。原始结果和历史失败由上述交接索引导航，不覆盖旧材料。
@@ -373,7 +372,7 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest ros2_ws/src/behavior
 
 ```bash
 export ROS_LOG_DIR="$PWD/artifacts/m6_t04c/live_ros_logs"
-FLIGHT_M6_LIVE_API=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest ros2_ws/src/behavior_executor/test/test_agent_capture_sitl.py -m sitl -k inspect -q -s -o addopts= -p no:cacheprovider
+FLIGHT_M6_LIVE_API=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest tests/sitl/agent_round/test_agent_capture_sitl.py -m sitl -k inspect -q -s -o addopts= -p no:cacheprovider
 ```
 
 用例自行启停仿真、相机桥及生产节点，保持飞机在地面，沿用既有模型预算。检测进程单独使用系统 Python，并从继承的 `PYTHONPATH` 移除本项目 uv 环境，以满足上节系统 OpenCV 的要求；其他节点保持原环境。证据、失败记录和适用范围见 [T04c 记录](../../plans/M6.md#t04c-agent-拍照后检测2026-11-18)。T04d 扩展了该用例，另核对正式终端交付的逐项结果及失败轮不覆盖前轮文件；单点飞行返航验证见上方 T05a。
@@ -385,8 +384,8 @@ FLIGHT_M6_LIVE_API=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest
 3. 安装 PX4 开发依赖和 Gazebo Harmonic。
 4. 安装 ROS/Gazebo Bridge Package。
 5. 构建并运行 `make px4_sitl gz_x500`。
-6. 使用 `scripts/ros2_px4/start_simulation.sh` 启动 uXRCE-DDS Agent 和 PX4。
-7. 运行 `scripts/ros2_px4/smoke_test_topics.sh`。
+6. 使用 `simulation/scripts/start_simulation.sh` 启动 uXRCE-DDS Agent 和 PX4。
+7. 运行 `scripts/smoke_test_topics.sh`。
 
 ## 成功标准
 
@@ -439,15 +438,15 @@ UDP 8888 初始化 uXRCE-DDS Client。Timeout 退出是有意设计，用于避�
 
 ## 用 pytest 重复运行真实拒绝场景
 
-用例：`ros2_ws/src/flight_agent_ros/test/test_flight_sitl.py`。单一 `test_action_sitl` 使用 `pytest.mark.parametrize` 配置场景；7e 请求起飞 6 米并验证系统 5 米上限导致拒绝、后端零执行及三个命令 Topic 零派发，7f 请求起飞 3 米后降落，7g-1 起飞后等待稳定、悬停 5 秒再降落。7g-2 起飞后移动到北 3 米、东 2 米、高 3 米再降落。7g-3 起飞、GoTo 到异地后经 RTL 自动返回并着陆。五组均启动真实 PX4/Gazebo 和实际 server，不替换后端或适配器。
+用例：`tests/sitl/vehicle/test_flight_sitl.py`。单一 `test_action_sitl` 使用 `pytest.mark.parametrize` 配置场景；7e 请求起飞 6 米并验证系统 5 米上限导致拒绝、后端零执行及三个命令 Topic 零派发，7f 请求起飞 3 米后降落，7g-1 起飞后等待稳定、悬停 5 秒再降落。7g-2 起飞后移动到北 3 米、东 2 米、高 3 米再降落。7g-3 起飞、GoTo 到异地后经 RTL 自动返回并着陆。五组均启动真实 PX4/Gazebo 和实际 server，不替换后端或适配器。
 
 普通 pytest 默认排除 `sitl`。需要运行时，在仓库根目录执行：
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-source ros2_ws/install/setup.bash
-export PYTHONPATH="$PWD/ros2_ws/src/flight_agent_ros:$PWD/src:$PWD/.venv/lib/python3.12/site-packages:$PYTHONPATH"
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 /usr/bin/python3 -m pytest -q -s -m sitl ros2_ws/src/flight_agent_ros/test/test_flight_sitl.py
+source communication/install/setup.bash
+export PYTHONPATH="$PWD:$PWD/.venv/lib/python3.12/site-packages:$PYTHONPATH"
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 /usr/bin/python3 -m pytest -q -s -m sitl tests/sitl/vehicle/test_flight_sitl.py
 ```
 
 可追加 `-k 7e`、`-k 7f`、`-k 7g-1`、`-k 7g-2` 或 `-k 7g-3` 选择参数项。新增同类场景只需增加一对参数：`test_input_case` 保存输入配置，`expected_output_case` 保存预期结果；逐步对应 `test_input_step`、`expected_output_step`。配置中，`initial_state` 指定初始状态，`px4` 指定临时限速/心跳，输入侧 `steps` 指定服务、输入、等待条件和超时，预期侧 `steps` 指定预期响应/状态和命令，预期侧 `topic_counts` 指定 Topic 计数，`safety` 可覆盖本轮限制。字段条件支持精确值、点分路径及 `{min, max}` 闭区间；起降属于同一参数项的两步序列。

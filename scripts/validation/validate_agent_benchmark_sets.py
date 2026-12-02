@@ -1,4 +1,4 @@
-'''校验 agent_benchmark_sets 中的 Manifest 与 MissionEvalCase JSON。'''
+'''校验 evaluation.benchmark_sets 中的 Manifest 与 MissionEvalCase JSON。'''
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from agent_benchmark_sets.schemas.mission_case import (
+from evaluation.benchmark_sets.schemas.mission_case import (
     MissionEvalCase,
     MissionSetManifest,
 )
@@ -93,7 +93,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         '--root',
         type=Path,
-        default=Path('agent_benchmark_sets'),
+        default=Path('evaluation/benchmark_sets'),
         help='Agent benchmark sets root directory',
     )
     parser.add_argument(

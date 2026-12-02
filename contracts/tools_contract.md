@@ -28,7 +28,7 @@ Agent 开发负责人定义任务所需能力、参数与结果语义、调用�
 
 ## 共用调用约定
 
-动作描述由 [Registry](../src/flight_agent/components/skills/registry.py)提供，允许调用的服务名由[共享白名单](../ros2_ws/src/agent_comm/config/atomic_action_library.yaml)配置；这些说明不代替工具实现或运行证据。
+动作描述由 [Registry](../behavior_executor/components/registry.py)提供，允许调用的服务名由[共享白名单](../agent/config/atomic_action_library.yaml)配置；这些说明不代替工具实现或运行证据。
 
 执行器逐项调用，失败或调用异常即停止，不派发后续项；无自动重试或公开取消协议。客户端超时不能证明服务端已取消，更不能证明飞机停止或返航。逐项原始结果及持久交付见 [行为结果交付](rosllm_services.md#结果交付)。
 
@@ -40,10 +40,10 @@ Agent 开发负责人定义任务所需能力、参数与结果语义、调用�
 
 | 工具 | ROS service 名 | 服务端入口 | 接入状态 |
 |---|---|---|---|
-| `takeoff`、`goto`、`hold`、`rtl`、`land` | 分别为同名服务 | [flight_atomic_action_server.py](../ros2_ws/src/flight_agent_ros/flight_agent_ros/flight_atomic_action_server.py) | 已接入 |
-| `capture_photo` | `capture_photo` | [capture_photo_server.py](../ros2_ws/src/flight_agent_ros/flight_agent_ros/capture_photo_server.py) | 已接入 |
-| `inspect_image` | `inspect_image` | [inspect_image_server.py](../ros2_ws/src/flight_agent_ros/flight_agent_ros/inspect_image_server.py) | 已接入 |
-| `resolve_poi` | 拟为 `resolve_poi` | 拟为 `flight_agent_ros/resolve_poi_server.py` | 未实现 |
+| `takeoff`、`goto`、`hold`、`rtl`、`land` | 分别为同名服务 | [flight_atomic_action_server.py](../vehicle/adapters/ros2/flight_atomic_action_node.py) | 已接入 |
+| `capture_photo` | `capture_photo` | [capture_photo_server.py](../camera/adapters/ros2/capture_photo_node.py) | 已接入 |
+| `inspect_image` | `inspect_image` | [inspect_image_server.py](../perception/adapters/ros2/inspect_image_node.py) | 已接入 |
+| `resolve_poi` | `resolve_poi` | `map_tools/resolve_poi_server.py` | 本轮实施，验证记录见 M7 |
 | `ask_for_information` | 待 U02c1 定义 | 未定 | 未实现 |
 
 业务参数不允许携带服务地址、Authority 或安全限制。新增工具须同步服务提供方、Registry、白名单及正式装配；仅更新这张映射表不能证明生产接入。
@@ -71,7 +71,7 @@ Agent 开发负责人定义任务所需能力、参数与结果语义、调用�
 ### 请求
 
 - 服务名为 `takeoff`、`goto`、`hold`、`rtl`、`land`；服务名决定 Skill，不从 `input` 读取 Skill 名。
-- `input` 必须是单个 JSON 对象的文本。除下表注明外，字段和值按现有 [Skill 参数模型](../src/flight_agent/contracts/models/skill_model.py)校验；未知字段失败。
+- `input` 必须是单个 JSON 对象的文本。除下表注明外，字段和值按现有 [Skill 参数模型](../vehicle/contracts/skill_model.py)校验；未知字段失败。
 - `prev_output` 是上一个动作的原始输出文本，只保留传递事实，不解析为飞行参数或授权。
 - `input` 不得指定安全限制、Authority、状态 ID、Proposal/Execution ID 或超时。
 
@@ -212,7 +212,7 @@ Agent 负责在任务所需时机调用；拍照模块负责取得新图、保�
 
 ### 运行方式和对象职责
 
-入口为 `ros2 run flight_agent_ros capture_photo_server --output-dir <目录>`，默认目录为启动工作目录下的 `artifacts/photos`。启动时解析成绝对路径并检查可创建、可写，失败则非零退出且不发布服务；运行中写入仍可能失败，按 `SAVE_FAILED` 返回。输出目录只由操作员配置，不由模型控制。
+入口为 `ros2 run autonomous_flight_agent capture_photo_server --output-dir <目录>`，默认目录为启动工作目录下的 `artifacts/photos`。启动时解析成绝对路径并检查可创建、可写，失败则非零退出且不发布服务；运行中写入仍可能失败，按 `SAVE_FAILED` 返回。输出目录只由操作员配置，不由模型控制。
 
 入口创建一个拍照节点，节点持有 Image、CameraInfo、Clock、位置订阅，有限大小的消息缓存和单次拍照状态；收到请求后调用正式业务函数检查图片并保存。不提前建立第二套任务调度器、通用媒体平台或独立校验节点。
 
@@ -368,7 +368,7 @@ ROS 包声明系统 `python3-opencv` 依赖，沿用 T01c 已验证的 CPU、单
 
 ### 文件访问与隐私
 
-入口为 `ros2 run flight_agent_ros inspect_image_server --photo-root <照片根目录>`，默认使用启动目录下的 `artifacts/photos`。启动时解析为绝对路径并检查目录存在、可读取；它必须对应拍照服务的 `--output-dir`。节点只读照片及元数据，不修改或上传原图，不从请求接受任意外部图片路径。
+入口为 `ros2 run autonomous_flight_agent inspect_image_server --photo-root <照片根目录>`，默认使用启动目录下的 `artifacts/photos`。启动时解析为绝对路径并检查目录存在、可读取；它必须对应拍照服务的 `--output-dir`。节点只读照片及元数据，不修改或上传原图，不从请求接受任意外部图片路径。
 
 ### 观测与结果保存
 
@@ -417,7 +417,7 @@ Agent 串联验证须证明实际消费本轮照片；完整任务验收还须�
 
 ### 对象职责与依赖
 
-U02a2 拟在现有 `flight_agent_ros` 包新增 `resolve_poi_server.py` 入口，由入口创建、持有 `ResolvePoiServer` 节点及只读目录。正式 `start_baylands_task.sh` 装配服务进程，执行器收到模型选择的 `resolve_poi` 时调用；不新增 ROS 包、调度循环或核心包对 ROS 的依赖。
+按 2026-12-02 用户要求，地图查询独立放在根目录 `map/`，不放进 Agent 或飞行适配模块。`map.components.catalog` 负责加载和查询；`map.adapters.ros2.resolve_poi_node` 负责 ROS 接入，入口创建并持有 `ResolvePoiServer` 及只读目录。正式 `start_baylands_task.sh` 装配服务进程，Agent 仅维护动作说明与注册，执行器通过服务调用，不导入地图实现。
 
 目录使用 JSON，解析与名称归一化使用 Python 标准库，不新增第三方依赖或运行时网络请求。启动时完整校验文件、版本、哈希、标识唯一性、名称、坐标与来源引用；失败非零退出且不发布服务。启动后目录保持不变，替换目录须重启服务。
 
@@ -425,7 +425,9 @@ U02a2 拟在现有 `flight_agent_ros` 包新增 `resolve_poi_server.py` 入口�
 
 拟采用 OSM 原始对象的小范围冻结摘录，并保存下载 URL、获取时间 UTC、原始文件 SHA-256、OSM 对象类型/ID/版本及原始名称、坐标标签。具体摘录范围、对象及原始文件待 U01a1 确认后落地；尚无已交付的地点目录。
 
-目录及其来源清单拟在 U02a2 放入 `configs/baylands/`，与 `resources.json` 中的仿真模型来源分开管理。清单含 `schema_version=1`、目录内容 SHA-256、地域 WGS84 边界、来源及匹配规则版本；目录标识采用内容哈希，不复用任务 ID。仿真模型的 CC-BY-4.0 不替代 OSM 数据许可。
+目录及其来源清单保存在地图包的 `config/places.json`，与仿真模型来源分开。顶层字段为 `schema_version=1`、`matching_version=1`、`bounds`、`sources`、`places`；同名 `.sha256` 文件保存目录原始字节的 SHA-256。`bounds` 使用 `south/north/west/east` 的 WGS84 度数；仅空目录允许 null。每个来源记录 `source_url`、`fetched_at`（UTC）、原始文件 `sha256`；地点记录通过 `source_index` 引用来源，保存公开候选字段及原始名称/别名数组 `names`，不保存派生的 `matched_names`。目录标识采用内容哈希，不复用任务 ID。
+
+本轮默认交付明确标注的空目录，`bounds=null`、`sources=[]`、`places=[]`；它只支持真实未命中路径，不代表已提供任何建筑。非空目录仍须 U01a1 来源与对应证据；仿真模型的 CC-BY-4.0 不替代 OSM 数据许可。
 
 OSM 数据须保留 `© OpenStreetMap contributors`、[版权说明](https://www.openstreetmap.org/copyright)及 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)链接；分发目录须按适用许可处理。终端查询结果和后续 UI 展示均保留署名及许可链接。场景核对资料另记来源，不把仿真网格当作 OSM 实测。
 

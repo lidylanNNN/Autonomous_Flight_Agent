@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 test_temp_spec = importlib.util.spec_from_file_location(
-    'prepare_baylands', Path(__file__).resolve().parents[1] / 'scripts/ros2_px4/prepare_baylands.py')
+    'prepare_baylands', Path(__file__).resolve().parents[1] / 'simulation/scripts/prepare_baylands.py')
 prepare_baylands = importlib.util.module_from_spec(test_temp_spec)
 test_temp_spec.loader.exec_module(prepare_baylands)
 

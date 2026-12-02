@@ -1,9 +1,0 @@
-# Shared service allowlist; Registry owns structured action descriptions.
-skills:
-  - takeoff
-  - goto
-  - hold
-  - rtl
-  - land
-  - capture_photo
-  - inspect_image

@@ -2,15 +2,12 @@
 
 from datetime import UTC, datetime, timedelta
 
-from flight_agent.components.safety import check_proposal_state
-from flight_agent.contracts import (
-    AtomicActionProposal,
-    MissionConstraints,
-    NedGeofence,
-    SafetyReasonCode,
-    SkillName,
-    WorldState,
-)
+from safety.components.state import check_proposal_state
+from safety.contracts.constraints import MissionConstraints, NedGeofence
+from safety.contracts.proposal_model import AtomicActionProposal
+from safety.contracts.safety_model import SafetyReasonCode
+from vehicle.contracts.skill_model import SkillName
+from vehicle.contracts.world_state_model import WorldState
 
 NOW = datetime(2026, 10, 8, 12, 0, tzinfo=UTC)
 

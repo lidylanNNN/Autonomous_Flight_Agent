@@ -23,3 +23,10 @@ ros2_ws/src/px4_msgs/debian/
 ros2_ws/src/px4_msgs/.ob*/
 
 .env
+
+communication/build/
+communication/install/
+communication/log/
+communication/.colcon/
+build/
+dist/

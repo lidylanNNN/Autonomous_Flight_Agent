@@ -9,14 +9,17 @@
 ```bash
 unset AMENT_PREFIX_PATH COLCON_PREFIX_PATH CMAKE_PREFIX_PATH PYTHONPATH
 source /opt/ros/jazzy/setup.bash
-export PYTHONPATH="$PWD/src:$PWD/.venv/lib/python3.12/site-packages:$PYTHONPATH"
-colcon --log-base /tmp/afa_m5_4a_clean/log build --base-paths ros2_ws/src --packages-select px4_msgs rosllm_srvs flight_agent_ros agent_comm observation_manager behavior_executor --build-base /tmp/afa_m5_4a_clean/build --install-base /tmp/afa_m5_4a_clean/install
+export PYTHONPATH="$PWD/.venv/lib/python3.12/site-packages:$PYTHONPATH"
+colcon --log-base /tmp/afa_m5_4a_clean/log build --paths . communication/px4_msgs communication/rosllm_srvs --packages-select px4_msgs rosllm_srvs autonomous_flight_agent --build-base /tmp/afa_m5_4a_clean/build --install-base /tmp/afa_m5_4a_clean/install
 source /tmp/afa_m5_4a_clean/install/setup.bash
 export TEST_TEMP_CLEAN_INSTALL=/tmp/afa_m5_4a_clean/install
 export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 ROS_DOMAIN_ID=43 FLIGHT_M5_LIVE_API=0
 export ROS_LOG_DIR=/tmp/ros_log_m5_4a_manual
 mkdir -p artifacts/m5-4a
-/usr/bin/python3 -m pytest -q -s -x -o faulthandler_timeout=50 --basetemp=artifacts/m5-4a/manual-001 ros2_ws/src/behavior_executor/test/test_process_round.py
+TEST_TEMP_ROOT="$PWD"
+cd /tmp
+/usr/bin/python3 -m pytest -q -s -x -o pythonpath= -o faulthandler_timeout=50 --basetemp="${TEST_TEMP_ROOT}/artifacts/m5-4a/manual-001" "${TEST_TEMP_ROOT}/tests/integration/agent_round/test_process_round.py"
+cd "${TEST_TEMP_ROOT}"
 ```
 
 未设置 `TEST_TEMP_CLEAN_INSTALL` 时，普通回归跳过该用例。用例检查包索引、Python 模块及两个替身包装入口均来自指定安装目录，不通过源码 ROS 包覆盖安装副本。
@@ -40,7 +43,7 @@ mkdir -p artifacts/m5-4a
 
 ## 4b-1：真实模型两轮起降
 
-用例为 `behavior_executor/test/test_agent_sitl.py`。沿用上文安装环境，在仓库根目录运行以下命令；密钥只从本地 `.env` 读取，不写入日志或命令参数。先确认无其他 PX4/XRCE 实例；本用例只清理自己启动的进程。
+用例为 `tests/sitl/agent_round/test_agent_sitl.py`。沿用上文安装环境，在仓库根目录运行以下命令；密钥只从本地 `.env` 读取，不写入日志或命令参数。先确认无其他 PX4/XRCE 实例；本用例只清理自己启动的进程。
 
 ```bash
 set -a
@@ -48,7 +51,7 @@ source .env
 set +a
 export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 ROS_DOMAIN_ID=0 FLIGHT_M5_LIVE_API=1
 export ROS_LOG_DIR=/tmp/ros_log_m5_4b1
-/usr/bin/python3 -m pytest -q -s -x -m sitl -k 4b-1 -o faulthandler_timeout=120 ros2_ws/src/behavior_executor/test/test_agent_sitl.py
+/usr/bin/python3 -m pytest -q -s -x -m sitl -k 4b-1 -o faulthandler_timeout=120 tests/sitl/agent_round/test_agent_sitl.py
 ```
 
 使用 domain 0 与当前 PX4 XRCE 配置通信；4a 的 domain 43 不沿用。测试复用 M4 的仿真启动、原始消息订阅、状态等待、临时限速及心跳设置，并复用 4a 的进程清理。生产节点全部直接运行安装入口，不加载 PX4 替身，模型采用默认真实 API 模式。

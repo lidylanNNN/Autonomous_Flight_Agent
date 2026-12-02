@@ -2,8 +2,8 @@
 
 import pytest
 
-from flight_agent.components.safety import check_control_authority
-from flight_agent.contracts import ControlAuthority, SafetyReasonCode
+from safety.components.authority import check_control_authority
+from safety.contracts.safety_model import ControlAuthority, SafetyReasonCode
 
 
 def test_agent_authority_is_allowed() -> None:

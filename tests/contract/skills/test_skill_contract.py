@@ -5,15 +5,16 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import ValidationError
 
-from flight_agent.components.skills import SKILL_REGISTRY, list_skill_specs
-from flight_agent.components.skills.registry import (
+from behavior_executor.components.registry import (
+    SKILL_REGISTRY,
     AtomicActionSpec,
     get_atomic_action_spec,
     get_skill_spec,
+    list_skill_specs,
 )
-from flight_agent.contracts import (
+from vehicle.contracts.flight_execution_protocol import FlightExecutionBackendProtocol
+from vehicle.contracts.skill_model import (
     ApprovedSkillCommand,
-    FlightExecutionBackendProtocol,
     GoToArgs,
     HoldArgs,
     LandArgs,
@@ -21,9 +22,9 @@ from flight_agent.contracts import (
     SkillName,
     SkillResult,
     TakeoffArgs,
-    WorldState,
     skill_result_duration_s,
 )
+from vehicle.contracts.world_state_model import WorldState
 
 
 def test_temp_action_descriptions_preserve_flight_execution_boundary() -> None:

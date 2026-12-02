@@ -9,5 +9,5 @@ VENV_PYTHON="${PROJECT_ROOT}/.venv/bin/python"
   exit 1
 }
 
-export PYTHONPATH="${PROJECT_ROOT}/src:${PYTHONPATH:-}"
-exec "${VENV_PYTHON}" -m flight_agent.entrypoints.trace_replay_cli "$@"
+export PYTHONPATH="${PROJECT_ROOT}:${PYTHONPATH:-}"
+exec "${VENV_PYTHON}" -m tracing.entrypoints.trace_replay_cli "$@"

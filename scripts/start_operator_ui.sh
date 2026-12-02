@@ -4,7 +4,7 @@ TASK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$TASK_ROOT"
 set +u
 source /opt/ros/jazzy/setup.bash
-source ros2_ws/install/setup.bash
+source communication/install/setup.bash
 set -u
 if [[ -f .env ]]; then
   set -a
@@ -12,5 +12,5 @@ if [[ -f .env ]]; then
   set +a
 fi
 export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-85}"
-export PYTHONPATH="$PWD/.venv/lib/python3.12/site-packages:$PWD/ros2_ws/src/flight_agent_ros:$PWD/src:/usr/lib/python3/dist-packages:${PYTHONPATH:-}"
-exec .venv/bin/python scripts/operator_ui/server.py "$@"
+export PYTHONPATH="$PWD/communication/install/autonomous_flight_agent/lib/python3.12/site-packages:$PWD/.venv/lib/python3.12/site-packages:$PWD:/usr/lib/python3/dist-packages:${PYTHONPATH:-}"
+exec .venv/bin/python operator_ui/server.py "$@"
