@@ -5,8 +5,8 @@ from typing import Any
 from uuid import uuid4
 
 
-def deliver_result(message: str, success: bool, info: int, status: str, result_dir: Path, logger: Any) -> None:
-    '''显示原始诊断并保存结果，交付失败不改变执行事实。'''
+def deliver_result(message: str, success: bool, info: int, status: str, result_dir: Path, logger: Any) -> dict | None:
+    '''返回已核对执行报告；保存失败不丢弃事实，无效封装则返回 None。'''
     try:
         report = json.loads(message)
         if (
@@ -59,5 +59,6 @@ def deliver_result(message: str, success: bool, info: int, status: str, result_d
                 path.unlink()
             except OSError as cleanup_error:
                 logger.error(f'不完整结果文件清理失败：{path}: {cleanup_error}')
-        return
+        return report
     logger.info(f'行为结果文件：{path}')
+    return report

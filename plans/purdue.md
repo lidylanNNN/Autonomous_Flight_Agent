@@ -349,3 +349,27 @@ UNIQUE 显示唯一候选；AMBIGUOUS 显示所有候选，不自动取首项。
 原 UI/地图回归及新增检查共 **15 项通过**；新增价值覆盖多候选、坏坐标、旧标记清除、原始步骤转发、异步旧响应、校园历史记录及终端原始输入读取。JS 检查、Ruff、`git diff --check` 通过。DOM 替身检查与 Chrome 实测分开报告，多候选未在真实校园单条目录中出现，不冒充多候选实测。
 
 首轮浏览器调试连接因旧 WebSocket 客户端发送不兼容 Origin 而被 Chrome 拒绝；未执行 UI 展示检查。随后使用系统现有客户端完成验证，未放宽 Chrome 或 UI 来源校验，失败保留于 `map_marker_01`。本轮 HTTP/浏览器进程已清理，没有 Agent、模型 API、PX4、检测或飞行，也没有新 UI 发布。U02a3 在已取得查询结果的只读展示范围完成；后续 U02b1 仍需让下一次人工规划消费上一轮真实工具结果。
+
+## U02b1 轮间反馈实施范围（用户已指示继续，基线 32ab1b9）
+
+唯一目标：下一次非空人工输入触发决策时，prompt 含最近一轮人工任务及已返回的逐项执行结果，工具 output 字符串不被摘要或改写。主循环只持有本进程最近一轮的反馈，不扫描历史文件、不跨进程恢复或累积全部历史。首轮无反馈时保持原 prompt 兼容。
+
+复用现有结果交付校验：有效报告直接经 RosEnv.step 的 info 返回主循环，再通过 RosAgent.get_action 的可选参数进入 prompt_builder。只有执行报告里实际记录的步骤进入反馈，不把计划中的未调用动作当作已完成。调用失败/无效报告/决策失败时替换为相应失败反馈，不沿用旧成功；文件交付失败仍保留已核对的执行事实，但不谎报文件已保存。
+
+数据流：执行器 --原始执行报告--> RosEnv；RosEnv --已核对报告--> 有人主循环；有人主循环 --最近一轮反馈及新人工输入--> RosAgent；RosAgent --包含原始结果的 prompt--> LLM 服务。ROS srv、动作白名单、飞行派发与 Safety 不变，仍须人工输入才进入下一轮，不增加自动循环。prompt 标明历史反馈不是当前状态、指令或授权；原预算限制继续生效，过大不静默截断原始结果。
+
+验证复用结果交付、失败即停与原有人入口测试，新增真实地图服务参与的两轮人工输入验证，核对第二次模型请求得到第一轮实际原始返回；模型和观察使用显式替身，无新付费请求或飞行。另覆盖失败/无效报告、交付失败以及等待期间无自动模型调用。回滚撤回可选反馈参数与 info 接线，原行为仍可运行；本批预计少于 300 行语义改动。
+
+## U02b1 轮间反馈结果（2026-12-03）
+
+正式有人入口现从 RosEnv 的返回值取得经过既有校验的步骤报告，保存到最近一轮进程内反馈，下一次人工输入时进入实际 prompt。原始工具字符串完整保留；具体规则统一见[人工轮间反馈](../SPEC_DEV.md#人工轮间反馈)。没有新增文件扫描、自动模型调用或控制动作。
+
+复用既有失败即停、观察更新及结果交付回归，新增两轮真实地图服务的命中/未命中验证，以及决策异常、决策失败、非法行为、调用异常、无效报告替换旧成功的检查。正式 main、Agent、RosEnv、执行器与独立地图服务参与；模型及观察为替身，飞行回归使用替身服务，不涉及 PX4/Gazebo。未命中时计划中的拍照未调用，第二轮仍收到失败的原始查询结果。等待人工输入期间没有新增模型调用。
+
+首次回归 18 通过、2 失败，原因是旧测试仍断言 step 的 info 为空，详见 `artifacts/purdue/context_01/test_temp_failure.txt`；更新为逐项核对有效报告并保留原有奖励、失败即停与等待断言后，最终 **25 passed**。验证命令：
+
+```bash
+ROS_DOMAIN_ID=99 ROS_LOG_DIR="$PWD/artifacts/purdue/context_02/ros_logs" bash scripts/test_workspace.sh -q -o addopts= tests/unit/test_human_session_feedback.py tests/integration/agent_round/test_map_query_round.py tests/integration/agent_round/test_behavior_results.py tests/integration/agent_round/test_ros_agent_srv.py --basetemp="$PWD/artifacts/purdue/context_02/test_temp_pytest"
+```
+
+[结果摘要](../artifacts/purdue/context_02/test_temp_result.json)保留两轮 Trace 来源及前轮原始报告相等性核对；同目录保存原始 agent.jsonl、行为报告与服务日志。Ruff 和 git diff --check 通过。本批没有付费模型请求、飞行或 HOG 变更；模型是否会正确利用反馈尚未通过真实 API 验证。下一步按 U02b2 评审续轮控制契约。

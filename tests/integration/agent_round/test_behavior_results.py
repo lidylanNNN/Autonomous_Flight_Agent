@@ -129,7 +129,11 @@ def test_temp_delivery_fault_is_explicit(
             '''在文件创建后注入写入失败。'''
             raise OSError('injected write failure')
         monkeypatch.setattr('agent.adapters.ros2.agent_node.json.dump', test_temp_fail_write)
-    env._deliver_result(response, '动作序列执行成功')
+    report = env._deliver_result(response, '动作序列执行成功')
+    if test_input_fault in {'invalid', 'version', 'step'}:
+        assert report is None
+    else:
+        assert report['success'] is True and report['steps'] == []
     test_temp_errors = str(node.get_logger.return_value.error.call_args_list)
     assert ('INVALID_BEHAVIOR_RESULT' if test_input_fault in {'invalid', 'version', 'step'}
             else 'BEHAVIOR_RESULT_SAVE_FAILED') in test_temp_errors

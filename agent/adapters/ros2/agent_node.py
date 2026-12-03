@@ -132,14 +132,14 @@ class RosEnv:
             ),
         )
         status = '动作序列执行成功' if result.success else '动作序列执行失败或被拒绝'
-        self._deliver_result(result, status)
+        report = self._deliver_result(result, status)
         self._node.get_logger().info('任务验证：INCONCLUSIVE（未完成独立任务验证）')
         obs = self.get_obs()
-        return obs, (-0.5 if result.success else -1.0), False, {}
+        return obs, (-0.5 if result.success else -1.0), False, {'execution_result': report}
 
-    def _deliver_result(self, result: ExecuteBehavior.Response, status: str) -> None:
-        '''将服务结果交给结果交付组件。'''
-        deliver_result(result.message, result.success, result.info, status, self._result_dir, self._node.get_logger())
+    def _deliver_result(self, result: ExecuteBehavior.Response, status: str) -> dict | None:
+        '''将服务结果交给交付组件，并返回同一份已核对报告。'''
+        return deliver_result(result.message, result.success, result.info, status, self._result_dir, self._node.get_logger())
 
 
 class RosAgent:
@@ -151,12 +151,12 @@ class RosAgent:
         self._action_library = action_library
         self._llm_client = node.create_client(LLM, 'call_llm')
 
-    def get_action(self, human: str, obs: Observation.Response) -> LLM.Response:
-        '''组合人工输入、观察、动作库与输出格式指令；观察失败时不调用模型。'''
+    def get_action(self, human: str, obs: Observation.Response, previous_turn: dict | None = None) -> LLM.Response:
+        '''组合新输入、观察及上一轮反馈；观察失败时仍不调用模型。'''
 
         if not obs.success:
             return LLM.Response(success=False, response='', info='OBSERVATION_UNAVAILABLE')
-        prompt = build_prompt(human, obs.observation, obs.source, self._action_library)
+        prompt = build_prompt(human, obs.observation, obs.source, self._action_library, previous_turn)
         response = cast(
             LLM.Response,
             _call_service(

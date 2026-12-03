@@ -372,7 +372,14 @@ def test_temp_main_executes_two_actions_then_observes_success_and_failure(
             ('rtl', {}, 'hold-output'),
             ('hold', {'duration_s': 1.0}, ''),
         ]
-        assert test_temp_steps == [(-0.5, False, {}), (-1.0, False, {})]
+        assert [step[:2] for step in test_temp_steps] == [(-0.5, False), (-1.0, False)]
+        reports = [step[2]['execution_result'] for step in test_temp_steps]
+        assert [report['success'] for report in reports] == [True, False]
+        assert [step['name'] for step in reports[0]['steps']] == ['hold', 'rtl']
+        assert reports[0]['steps'][0]['output'] == 'hold-output'
+        assert [step['name'] for step in reports[1]['steps']] == ['hold']
+        assert reports[1]['steps'][0]['success'] is False
+        assert reports[1]['steps'][0]['output'] == 'hold-failed'
         replay = TraceReplay(trace_path)
         observations = tuple(replay.iter_observation_records())
         assert len(observations) == 3

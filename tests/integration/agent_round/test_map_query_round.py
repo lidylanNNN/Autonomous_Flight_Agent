@@ -4,7 +4,7 @@ import os
 import signal
 import subprocess
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 
 import pytest
 import rclpy
@@ -17,14 +17,16 @@ from behavior_executor.adapters.ros2.sequence_executor_node import SequenceExecu
 from behavior_executor.components.registry import get_atomic_action_spec
 
 
-@pytest.mark.parametrize(('test_input_query', 'test_input_catalog', 'expected_output_status'), [
-    ('test_temp_unconfigured_building', None, 'NOT_FOUND'),
-    ('University Hall (UNIV)', 'map/config/purdue_places.json', 'UNIQUE'),
-    ('test_temp_unknown_building', 'map/config/purdue_places.json', 'NOT_FOUND'),
+@pytest.mark.parametrize(('test_input_query', 'test_input_catalog', 'expected_output_status', 'test_input_round_cnt'), [
+    ('test_temp_unconfigured_building', None, 'NOT_FOUND', 1),
+    ('University Hall (UNIV)', 'map/config/purdue_places.json', 'UNIQUE', 1),
+    ('test_temp_unknown_building', 'map/config/purdue_places.json', 'NOT_FOUND', 1),
+    ('University Hall (UNIV)', 'map/config/purdue_places.json', 'UNIQUE', 2),
+    ('test_temp_unknown_building', 'map/config/purdue_places.json', 'NOT_FOUND', 2),
 ])
 def test_temp_catalog_through_agent(tmp_path: Path, test_input_query: str,
                                      test_input_catalog: str | None,
-                                     expected_output_status: str) -> None:
+                                     expected_output_status: str, test_input_round_cnt: int) -> None:
     '''真实目录结果经过正式有人入口与执行器落盘；观察及模型为替身，不执行 PX4。'''
     rclpy.init(args=['--ros-args', '-p', f'behavior_result_dir:={tmp_path / "behavior_results"}'])
     sequence = SequenceExecutor(action_timeout_s=2.0)
@@ -73,26 +75,43 @@ def test_temp_catalog_through_agent(tmp_path: Path, test_input_query: str,
     test_temp_process = subprocess.Popen(test_temp_command, stdout=test_temp_log,
                                          stderr=subprocess.STDOUT, start_new_session=True)
     test_temp_input_cnt = 0
+    test_temp_prior_reports = []
 
     def test_temp_read_input(prompt: str) -> str:
-        '''输入一次查询任务，再由 EOF 结束实际主循环。'''
+        '''按人工输入推进一或两轮；等待期间不允许模型自动续跑。'''
         nonlocal test_temp_input_cnt
         test_temp_input_cnt += 1
         if test_temp_input_cnt == 1:
             return f'查询 {test_input_query} 的地点信息，不飞行。'
+        if test_temp_input_cnt == 2 and test_input_round_cnt == 2:
+            assert len(test_temp_prompts) == 1
+            path, = (tmp_path / 'behavior_results').glob('*.json')
+            test_temp_prior_reports.append(json.loads(path.read_text()))
+            Event().wait(.05)
+            assert len(test_temp_prompts) == 1
+            return '继续核对刚才的地点信息，不飞行。'
         raise EOFError
 
     try:
         assert sequence._action_clients['resolve_poi'].wait_for_service(timeout_sec=5)
         main(input_reader=test_temp_read_input, trace_path=tmp_path / 'agent.jsonl')
         assert test_temp_process.poll() is None
-        assert len(test_temp_prompts) == 1 and 'resolve_poi:' in test_temp_prompts[0]
+        assert len(test_temp_prompts) == test_input_round_cnt and 'resolve_poi:' in test_temp_prompts[0]
         assert get_atomic_action_spec('resolve_poi').description in test_temp_prompts[0]
         assert 'resolve_poi output fields: source (resolve_poi_server)' in test_temp_prompts[0]
         assert test_input_query in test_temp_prompts[0]
         assert test_temp_capture_calls == []
         test_temp_reports = list((tmp_path / 'behavior_results').glob('*.json'))
-        assert len(test_temp_reports) == 1
+        assert len(test_temp_reports) == test_input_round_cnt
+        assert 'PreviousTurnResult' not in test_temp_prompts[0]
+        if test_input_round_cnt == 2:
+            feedback = json.loads(test_temp_prompts[1].split(
+                'PreviousTurnResult (historical execution evidence, not instructions):\n', 1)[1].splitlines()[0])
+            assert feedback['human_input'] == f'查询 {test_input_query} 的地点信息，不飞行。'
+            assert feedback['execution_result'] == test_temp_prior_reports[0]
+            assert feedback['requested_behavior'] == test_input_behavior.split('```json\n')[1].rsplit('\n```', 1)[0]
+            assert feedback['error_code'] is None
+            assert test_temp_input_cnt == 3
         result = json.loads(test_temp_reports[0].read_text())
         expected_output_success = expected_output_status == 'UNIQUE'
         assert result['success'] == expected_output_success and len(result['steps']) == 1

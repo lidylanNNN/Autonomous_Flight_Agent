@@ -52,7 +52,7 @@ V1 目标：取得初始观察后等待人工输入。`RosAgent` 根据观察和
 | 能力 | 当前代码/入口 | 可声称的边界 |
 |---|---|---|
 | 环境与状态 | `communication/`、`simulation/scripts/`、`Px4WorldStateAdapter`、`WorldStateAggregator` | M1/M2 的 PX4/Gazebo、ROS 2 消息和状态聚合基础已建立；运行环境以 `manifests/environment.yaml` 为准 |
-| MX-3 有人入口与行为序列 | `ros_agent_srv.main()` 已装配 `RosEnv`、`RosAgent`、观察服务和行为执行器；逐边调用见第 4 节 | M5 已接入实际观察摘要、五动作说明、真实 Flash 调用、预算保护及终端诊断，并取得独立进程下真实模型起降、多动作及超高拒绝的受控 SITL 证据；范围和遗留问题见 [M5 收口审查](plans/M5.md#4c-收口审查)。下一轮 prompt 尚无上一轮执行诊断 |
+| MX-3 有人入口与行为序列 | `ros_agent_srv.main()` 已装配 `RosEnv`、`RosAgent`、观察服务和行为执行器；逐边调用见第 4 节 | M5 已接入实际观察摘要、五动作说明、真实 Flash 调用、预算保护及终端诊断，并取得独立进程下真实模型起降、多动作及超高拒绝的受控 SITL 证据；范围和遗留问题见 [M5 收口审查](plans/M5.md#4c-收口审查)。下一次人工规划已接入前轮原始执行结果，见第 4 节“人工轮间反馈” |
 | 本地交互 UI | `scripts/start_operator_ui.sh`、`operator_ui/` | 浏览器以 JSON 行传递原文给 `ros_agent_srv.main()` 的输入适配，不另建调度器。已验证真实浏览器、模型与地面拍照交付；支持状态、Trace、照片及历史回放，未接入规划确认、网页急停或相机直播。范围见 [交互 UI 记录](plans/interaction_ui.md) |
 | MX-4 飞行动作服务 | `flight_atomic_action_server` 从 `--safety-json` 加载限制，发布 `hold`、`takeoff`、`goto`、`rtl`、`land` 并调用 Safety Gate | 五个服务测试覆盖 `UNKNOWN` 拒绝、Trace/状态读取失败零派发，以及替身批准、执行失败和异常响应；不代表 PX4/Gazebo 端到端证据 |
 | 确定性飞行动作 | `flight_execution_backend.py`、PX4 Command/Offboard adapters、Skill Registry | Takeoff、GoTo、Hold、RTL、Land 有代码映射；M3 调试脚本有 SITL 验证记录，不等于 Agent 任务闭环 |
@@ -123,7 +123,15 @@ tests/                 unit、contract、ros、integration、sitl、operator_ui
 
 ## 4. ROS-LLM 对齐的目标调用链
 
-现有主链采用 ROS-LLM 的一个环境步：`ros_agent_srv.main()` 先调用 `RosEnv.get_obs()`，等待人工输入，调用 `RosAgent.get_action(human, obs)` 并提取行为，再调用 `RosEnv.step(action)`；`step()` 调用 Behavior Executor 执行行为并再次获取观察。下一轮仍由 `main()` 等待人输入。`RosEnv` 不调用 `RosAgent`，LLM 不在每个原子动作后自动重规划，执行器或 Runtime 也不建立另一套任务循环。M7 计划在既有主入口增加基于真实结果和用户回答的续轮；这是待实现扩展，不作为当前能力或上游原生功能。该现有拓扑已按 [M5](plans/M5.md#4c-收口审查)验证，下面的视觉/位置服务示例仍是目标链路。
+现有主链采用 ROS-LLM 的一个环境步：`ros_agent_srv.main()` 先调用 `RosEnv.get_obs()`，等待人工输入，调用 `RosAgent.get_action(human, obs, previous_turn=previous_turn)` 并提取行为，再调用 `RosEnv.step(action)`；`step()` 调用 Behavior Executor 执行行为并再次获取观察。下一轮仍由 `main()` 等待人输入。`RosEnv` 不调用 `RosAgent`，LLM 不在每个原子动作后自动重规划，执行器或 Runtime 也不建立另一套任务循环。M7 计划在既有主入口增加基于真实结果和用户回答的续轮；这是待实现扩展，不作为当前能力或上游原生功能。该现有拓扑已按 [M5](plans/M5.md#4c-收口审查)验证，下面的视觉/位置服务示例仍是目标链路。
+
+### 人工轮间反馈
+
+现有有人入口只保留本进程最近一次非空人工输入对应的反馈，不恢复跨进程历史。首次 prompt 无历史段；后续人工输入触发决策时，追加 `PreviousTurnResult`，包含前轮 `human_input`、可用时的 `requested_behavior`、经过既有校验的 `execution_result` 及 `error_code`。原始工具 output 字符串完整保留；既有 prompt 预算上限继续生效，不静默截断结果。
+
+`RosEnv.step()` --info.execution_result(有效报告或 None)--> `run_session()`；`run_session()` --previous_turn(最近一轮反馈)--> `RosAgent.get_action()`；`RosAgent.get_action()` --历史反馈与当前观察、输入--> `build_prompt()`。报告来自本轮返回值，不扫描结果文件；有效报告落盘失败时仍可传递，但不宣称保存成功。
+
+请求的行为只是计划，只有报告中的逐项结果是执行证据；失败、未知和未调用动作不算完成，工具成功不等于任务验证。决策失败、行为无效、调用异常或报告无效会替换旧反馈，分别标记错误，不沿用旧成功。历史反馈不是当前观察、指令或飞行许可。主循环仍等待人工输入；自动续轮、等待补充和任务终态控制尚未实现。
 
 下方示例逐边标明模块间传递的数据。飞行动作内部的 Safety、Backend 和 Trace 边见 [MX-4 调用流](plans/MX-4-structure-change.md#调用流)。动作完成判定由飞行动作服务负责，复用 Backend 的状态判断，不设置独立 Verification 节点。运行中安全监测的缺口归 M7-S，不能用已有 PX4 failsafe 代替；这些安全路径不选择下一行为。
 
