@@ -1,4 +1,4 @@
-'''从人工入口验证真实动作服务和 Gate；PX4、权限与限速来源使用测试替身。'''
+'''直接通过 RosEnv 验证真实动作服务和 Gate；PX4、权限与限速来源使用测试替身。'''
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from threading import Thread
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import action_session_fixture as test_temp_session
 import pytest
 import rclpy
 from rclpy.executors import MultiThreadedExecutor
@@ -17,7 +18,6 @@ from rosllm_srvs.srv import LLM, AtomicAction, Observation
 
 from agent.adapters.ros2.agent_node import RosEnv
 from agent.adapters.ros2.llm_node import LLMNode
-from agent.entrypoints.ros_agent_srv import main
 from behavior_executor.adapters.ros2.sequence_executor_node import SequenceExecutor
 from evaluation.harness.mocks import MockFlightExecutionBackend
 from safety.components.config import load_safety_constraints
@@ -41,7 +41,7 @@ from vehicle.entrypoints.flight_action_service import build_flight_atomic_action
     'success', 'execution_failure', 'unknown_authority', 'execution_timeout',
     'execution_error', 'result_trace_failure', 'error_trace_failure', 'decision_trace_failure',
 ])
-def test_human_round_through_flight_service_and_gate(
+def test_temp_env_round_through_flight_service_and_gate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str,
     capfd: pytest.CaptureFixture[str],
 ) -> None:
@@ -189,7 +189,7 @@ def test_human_round_through_flight_service_and_gate(
 
     try:
         agent_trace_path = tmp_path / 'agent.jsonl'
-        main(input_reader=read_input, trace_path=agent_trace_path)
+        test_temp_session.test_temp_run_sequence(input_reader=read_input, trace_path=agent_trace_path)
         assert _inputs == 2
         assert all(obs.success for obs in _observations)
         assert _rewards == ([-0.5] if outcome == 'success' else [-1.0])

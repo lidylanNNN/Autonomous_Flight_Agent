@@ -373,3 +373,38 @@ ROS_DOMAIN_ID=99 ROS_LOG_DIR="$PWD/artifacts/purdue/context_02/ros_logs" bash sc
 ```
 
 [结果摘要](../artifacts/purdue/context_02/test_temp_result.json)保留两轮 Trace 来源及前轮原始报告相等性核对；同目录保存原始 agent.jsonl、行为报告与服务日志。Ruff 和 git diff --check 通过。本批没有付费模型请求、飞行或 HOG 变更；模型是否会正确利用反馈尚未通过真实 API 验证。下一步按 U02b2 评审续轮控制契约。
+
+## U02b3 实施拆分（基线 fbabe5f，用户已确认契约并要求继续）
+
+唯一目标是正式入口根据真实查询结果再次决策，每轮完整动作列表须分别确认。本轮复用 python-pro 技能；不新增执行器循环、不运行付费模型、仿真或飞行。
+
+1. 生产接线及最小验证：主入口创建并持有主循环所需的次数上限和日志记录器；RosAgent 调用现有解析组件检查统一回复，主循环保存目标和待确认列表。正式入口、prompt、解析器、固定开发回复和调用方同改；执行器继续接受既有 JSON Lines。同步主入口真实地图测试，覆盖查询后结束及两轮分别确认。
+2. 回归迁移及文档收尾：将受影响测试中的旧模型回复、人工输入和范围断言更新到已确认契约；底层序列和飞行服务回归继续验证原有行为，不把已暂时限制为查询的主入口称为飞行验收。
+
+既有覆盖包括结果交付、前项原始输出传递、失败即停及模型/观察 Trace。新增覆盖必须发现：未确认就派发、旧轮次确认放行新列表、第二轮收到错误结果或目标、拒绝后继续规划、循环无上限、结束仍调用工具。格式和控制边界使用单测补足，正式 main、RosEnv、执行器和独立地图服务用于实际接线验证；模型及观察为明确替身。
+
+风险是旧回复生产者或测试调用方漏改，以及确认等待时状态变化。统一删除旧模型回复解析，确认后重新观察；每批检查全部调用点和差异规模，超过已规划范围再拆分。回滚使用上一已验证提交，保留所有原始失败证据，不在运行时增加旧格式分支。
+
+## U02b3 终端确认与结果驱动规划结果
+
+基线 fbabe5f。已接入唯一的新模型回复格式、主循环的四种控制处理、终端每轮整组确认和查询结果自动回传。代码只允许 resolve_poi；WAIT_USER 明确返回不支持，未开放飞行。具体规则由[控制契约](../contracts/agent_decision.md)维护。没有保留旧模型格式或模式开关，执行器 JSON Lines 接口未改。
+
+正式 main 创建 RosAgent、RosEnv 和 TraceRecorder，run_session 持有目标、决策次数及待确认列表。每轮产生独立任务编号，提示要求完整“确认 编号 / 拒绝 编号”；确认后重新观察，再执行整组。原始目标和最近一次报告进入下一次模型输入。新增 agent_control 记录由主循环生成，TraceReplay 能读取混合日志；确认记录写失败则不派发。
+
+实施按前述两步拆开核对。第一步的生产接线与最小查询检查 32 项通过，新增的一组两项查询证明确认是整组而非逐工具。第二步迁移旧回复和测试调用方，保留工具/Gate/视觉故障回归；旧飞行及视觉测试现在由显式测试脚本直接驱动 RosAgent/RosEnv，不经过目标主循环，不再作为当前 main 飞行能力的证据。测试辅助脚本不安装、不供生产调用，也不兼容生产旧回复。
+
+最终命令与结果：
+
+```bash
+ROS_DOMAIN_ID=99 ROS_LOG_DIR="$PWD/artifacts/purdue/decision_loop_final_01/ros_logs" bash scripts/test_workspace.sh -q -o addopts= tests/integration/agent_round tests/unit/test_human_session_feedback.py tests/unit/test_agent_decision.py tests/unit/tracing/test_trace.py --basetemp="$PWD/artifacts/purdue/decision_loop_final_01/test_temp_pytest"
+```
+
+**131 passed, 3 skipped**，耗时 66.77 秒。跳过的是两个付费模型专用用例和干净安装跨进程用例，没有把跳过当作通过。Ruff 通过；mypy 对 agent/components、agent/workflows、tracing 共 14 个文件通过；git diff --check 通过。
+
+正式 main、真实执行器与独立地图进程参与，模型和观察使用明确替身。命中、未命中、两轮分别确认及拒绝第二轮均保存原始 Trace 和报告；摘要见[结果核对](../artifacts/purdue/decision_loop_final_01/test_temp_result.json)，完整 pytest 输出见[最终日志](../artifacts/purdue/decision_loop_final_01/test_temp_pytest.log)。两轮模型输入中的报告与前轮实际返回完整相等，不从文件恢复历史；文件仅由测试用来核对。
+
+确认等待期间输入空行和旧任务编号，工具调用数及模型请求数均不增加。额外只用模型/环境替身临时将用户输入替换为自动确认，拒绝用例随即失败；恢复原源码后完成最终回归。[故障记录](../artifacts/purdue/decision_loop_confirmation_mutation/test_temp_result.json)和失败日志保留，未触发实际工具或飞行。
+
+首次 ROS 命令因 basetemp 父目录不存在导致 37 个 setup error，未执行测试主体，记录于 decision_loop_01。建立目录后 32 项原回归通过，5 项地图用例因测试把注册描述误写成“严格匹配”而失败；decision_loop_03 单独复现并确认，改为核对真实 Registry 描述后通过。原失败日志均保留，没有改工具描述或目录。静态检查还发现 U02b1 留下的 dict 返回标注及裸 return 问题，按实际返回值补齐类型后通过。
+
+没有付费模型请求、Gazebo/PX4、飞行或 HOG 改动。真实模型是否会根据新格式正确结束、网页能否完成每轮确认、等待补充信息和飞行处置仍未验收。下一次有对应付费授权时可先验证真实模型的“查询、确认、读真实结果、结束”；等待交互设计仍按 U02c1 推进。案例沿用面试 Q21，不把替身接线结果写成用户独立完成或完整校园任务成功。

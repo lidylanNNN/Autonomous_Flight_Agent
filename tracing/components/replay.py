@@ -68,6 +68,13 @@ class LLMResponseTraceRecord(ContentTraceRecord):
     info: str
 
 
+class AgentControlTraceRecord(ContentTraceRecord):
+    '''主循环的目标和整轮用户确认记录，不代表安全批准。'''
+
+    type: Literal['agent_control'] = 'agent_control'
+    event: dict[str, object]
+
+
 class SkillResultTraceRecord(ContentTraceRecord):
     '''批准命令与 Backend 返回的原始结果。'''
 
@@ -97,6 +104,7 @@ class SkillExecutionErrorTraceRecord(ContentTraceRecord):
 type TraceRecord = (
     WorldStateTraceRecord | SafetyDecisionTraceRecord | ObservationTraceRecord
     | LLMResponseTraceRecord | SkillResultTraceRecord | SkillExecutionErrorTraceRecord
+    | AgentControlTraceRecord
 )
 
 
@@ -219,6 +227,7 @@ class TraceReplay:
         try:
             new_models: dict[str, type[TraceRecord]] = {
                 'observation': ObservationTraceRecord,
+                'agent_control': AgentControlTraceRecord,
                 'llm_response': LLMResponseTraceRecord,
                 'skill_result': SkillResultTraceRecord,
                 'skill_execution_error': SkillExecutionErrorTraceRecord,

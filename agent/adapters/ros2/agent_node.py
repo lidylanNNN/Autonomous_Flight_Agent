@@ -13,7 +13,7 @@ from rclpy.client import Client
 from rclpy.node import Node
 from rosllm_srvs.srv import LLM, ExecuteBehavior, Observation
 
-from agent.components.behavior_parser import extract_behavior
+from agent.components.behavior_parser import AgentDecision, extract_behavior, extract_decision
 from agent.components.prompt_builder import build_prompt
 from agent.components.result_delivery import deliver_result
 from behavior_executor.components.registry import get_atomic_action_spec
@@ -174,5 +174,10 @@ class RosAgent:
 
     @staticmethod
     def extract_behavior(result: LLM.Response) -> str:
-        '''从服务响应提取行为文本。'''
+        '''从统一模型回复提取 CONTINUE 动作列表。'''
         return extract_behavior(result.response)
+
+    @staticmethod
+    def extract_decision(result: LLM.Response) -> AgentDecision:
+        '''检查统一模型控制回复，不自行执行或安排下一轮。'''
+        return extract_decision(result.response)

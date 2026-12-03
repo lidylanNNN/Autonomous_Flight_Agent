@@ -5,7 +5,7 @@ from typing import Any
 from uuid import uuid4
 
 
-def deliver_result(message: str, success: bool, info: int, status: str, result_dir: Path, logger: Any) -> dict | None:
+def deliver_result(message: str, success: bool, info: int, status: str, result_dir: Path, logger: Any) -> dict[str, Any] | None:
     '''返回已核对执行报告；保存失败不丢弃事实，无效封装则返回 None。'''
     try:
         report = json.loads(message)
@@ -33,7 +33,7 @@ def deliver_result(message: str, success: bool, info: int, status: str, result_d
                 raise ValueError('invalid step result')
     except (ValueError, TypeError) as error:
         logger.error(f'INVALID_BEHAVIOR_RESULT: {error}; {status}：{message}')
-        return
+        return None
     logger.info(f'{status}：{report["summary"]}')
     for step in report['steps']:
         logger.info(

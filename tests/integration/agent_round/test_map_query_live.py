@@ -7,6 +7,7 @@ import os
 import signal
 import sqlite3
 import subprocess
+import time
 from contextlib import ExitStack, closing
 from pathlib import Path
 from threading import Thread
@@ -23,7 +24,7 @@ from tracing import TraceReplay
 @pytest.mark.parametrize('test_input_model', [pytest.param('live', marks=pytest.mark.skipif(
     os.environ.get('FLIGHT_M7_LIVE_API') != '1', reason='需显式启用一次真实付费模型调用'))])
 def test_temp_live_query_from_installed_terminal(tmp_path: Path, test_input_model: str) -> None:
-    '''只输入自然语言，保存真实选工具与地图返回值；不连接飞机或预设动作。'''
+    '''输入自然语言并确认实际列表，最多一次模型调用；不连接飞机或预设动作。'''
     test_temp_root = Path(__file__).resolve().parents[3]
     test_input_human = '请查一下普渡大学校园的 University Hall (UNIV) 在哪里，给我地点信息即可，不起飞、不拍照。'
     test_temp_env = os.environ.copy()
@@ -61,7 +62,8 @@ def test_temp_live_query_from_installed_terminal(tmp_path: Path, test_input_mode
                 ('sequence', 'sequence_executor', []),
                 ('map', 'resolve_poi_server', ['--catalog', str(test_temp_root / 'map/config/purdue_places.json')]),
                 ('agent', 'ros_agent_srv', ['--ros-args', '-p', f'agent_trace_path:={tmp_path / "agent.jsonl"}',
-                                          '-p', f'behavior_result_dir:={tmp_path / "behavior_results"}']),
+                                          '-p', f'behavior_result_dir:={tmp_path / "behavior_results"}',
+                                          '-p', 'max_decisions:=1']),
             ]:
                 if test_temp_role == 'agent':
                     for test_input_type, test_input_service in [
@@ -83,7 +85,29 @@ def test_temp_live_query_from_installed_terminal(tmp_path: Path, test_input_mode
                 test_temp_processes[test_temp_role] = process
                 test_temp_stack.callback(test_temp_stop, process)
             process = test_temp_processes['agent']
-            process.communicate(test_input_human + '\n', timeout=65)
+            process.stdin.write(test_input_human+'\n')
+            process.stdin.flush()
+            test_temp_deadline = time.monotonic()+45
+            while True:
+                test_temp_events = []
+                trace_path = tmp_path / 'agent.jsonl'
+                if trace_path.exists():
+                    for line in trace_path.read_text().splitlines():
+                        try:
+                            event = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if event.get('type') == 'agent_control':
+                            test_temp_events.append(event['event'])
+                pending = [e for e in test_temp_events if e['status'] == 'AWAITING_CONFIRMATION']
+                if pending:
+                    break
+                assert process.poll() is None and time.monotonic() < test_temp_deadline
+                time.sleep(.02)
+            process.stdin.write('确认 '+pending[-1]['task_id']+'\n')
+            process.stdin.close()
+            process.stdin = None
+            process.communicate(timeout=25)
             assert process.returncode == 0
             reply, = TraceReplay(tmp_path / 'agent.jsonl').iter_llm_response_records()
             (tmp_path / 'prompt.txt').write_text(reply.prompt)

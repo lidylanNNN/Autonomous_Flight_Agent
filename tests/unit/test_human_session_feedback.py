@@ -1,62 +1,102 @@
-'''用明确的 Agent/环境替身验证轮间失败状态，不模拟真实模型或飞机。'''
+'''用显式模型和环境替身检查整轮确认、循环上限及失败停止。'''
 import json
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
+from agent.components.behavior_parser import extract_decision
 from agent.workflows.human_session import run_session
 
 
-@pytest.mark.parametrize(('test_input_fault', 'expected_output_error'), [
-    ('decision_error', 'DECISION_UNAVAILABLE'),
-    ('decision_failed', 'DECISION_FAILED'),
-    ('invalid_behavior', 'INVALID_BEHAVIOR_RESPONSE'),
-    ('step_error', 'EXECUTION_STATE_UNKNOWN'),
-    ('invalid_result', 'INVALID_BEHAVIOR_RESULT'),
+@pytest.mark.parametrize(('test_input_case', 'expected_output_calls', 'expected_output_status'), [
+    ('finish', 0, 'MODEL_FINISHED'), ('fail', 0, 'MODEL_FAILED'),
+    ('wait', 0, 'WAIT_NOT_SUPPORTED'), ('reject', 0, 'USER_REJECTED'),
+    ('eof', 0, 'SESSION_STOPPED'), ('loop', 4, 'DECISION_LIMIT_REACHED'),
+    ('tool_failure', 1, 'GOAL_FAILED'), ('invalid_report', 1, 'GOAL_FAILED'),
+    ('step_error', 1, 'GOAL_FAILED'), ('observation_failure', 0, 'GOAL_FAILED'),
+    ('decision_error', 0, 'GOAL_FAILED'), ('model_failed', 0, 'GOAL_FAILED'),
+    ('trace_error', 0, 'trace_error'),
+    ('two_rounds', 2, 'MODEL_FINISHED'),
 ])
-def test_temp_failed_turn_replaces_old_success(test_input_fault: str,
-                                              expected_output_error: str) -> None:
-    '''空输入不触发规划；新失败不能携带旧成功报告冒充当前轮结果。'''
-    test_temp_contexts = []
-    test_input_report = {'success': True, 'steps': [{'name': 'resolve_poi', 'output': 'test_temp_raw'}]}
-    test_temp_env, test_temp_agent = Mock(), Mock()
-    test_temp_env.get_obs.return_value = 'test_temp_observation'
-    test_temp_env.step.side_effect = [
-        ('test_temp_observation', 0, False, {'execution_result': test_input_report}),
-        RuntimeError('test_temp_timeout') if test_input_fault == 'step_error'
-        else ('test_temp_observation', 0, False, {'execution_result': None}),
-    ]
+def test_temp_goal_control(test_input_case: str, expected_output_calls: int,
+                           expected_output_status: str) -> None:
+    '''每个列表分别确认；第二次决策保留真实结果，失败和拒绝后不再请求模型。'''
+    test_temp_env, test_temp_agent, test_temp_logger = Mock(), Mock(), Mock()
+    obs = SimpleNamespace(success=True)
+    test_temp_env.get_obs.return_value = obs
+    test_input_report = {'success': test_input_case != 'tool_failure',
+                         'steps': [{'name': 'resolve_poi', 'output': 'test_temp_raw'}]}
+    test_temp_env.step.return_value = (obs, 0, False, {
+        'execution_result': None if test_input_case == 'invalid_report' else test_input_report})
+    if test_input_case == 'step_error':
+        test_temp_env.step.side_effect = RuntimeError('test_temp_timeout')
+    test_temp_events, test_temp_contexts = [], []
+    test_temp_answered = False
 
-    def test_temp_decide(human: str, observation: str, previous_turn: dict | None) -> SimpleNamespace:
-        '''记录生产主循环交出的上下文，并在指定阶段注入第二轮失败。'''
+    def test_temp_record(event: dict) -> None:
+        '''复制实际控制事件，或在确认记录写入时注入故障。'''
+        if test_input_case == 'trace_error' and event['status'] == 'USER_CONFIRMED':
+            raise OSError('test_temp_record_failed')
+        test_temp_events.append(json.loads(json.dumps(event)))
+
+    def test_temp_decide(human: str, observation: object, previous_turn: dict | None) -> SimpleNamespace:
+        '''固定控制结果；不模拟真实模型推理。'''
+        assert human == 'test_temp_goal'
         test_temp_contexts.append(previous_turn)
-        if human == 'second' and test_input_fault == 'decision_error':
+        if test_input_case == 'decision_error':
             raise RuntimeError('test_temp_unavailable')
-        success = human != 'third' and not (human == 'second' and test_input_fault == 'decision_failed')
-        return SimpleNamespace(success=success, info='test_temp_model', response=human)
-
-    def test_temp_extract(result: SimpleNamespace) -> str:
-        '''只替换行为提取边界，不创建可被误认为真实动作的执行结果。'''
-        if result.response == 'second' and test_input_fault == 'invalid_behavior':
-            raise ValueError('test_temp_invalid')
-        return 'test_temp_behavior'
-
-    test_temp_agent.get_action.side_effect = test_temp_decide
-    test_temp_agent.extract_behavior.side_effect = test_temp_extract
-    test_temp_inputs = iter(['first', ' ', 'second', 'third'])
+        if test_input_case == 'model_failed':
+            return SimpleNamespace(success=False, info='LLM_BUDGET_EXCEEDED')
+        control = {'finish': 'FINISH', 'fail': 'FAIL', 'wait': 'WAIT_USER'}.get(test_input_case, 'CONTINUE')
+        if test_input_case == 'two_rounds' and len(test_temp_contexts) == 3:
+            control = 'FINISH'
+        decision = {'schema_version': 1, 'control': control, 'message': 'test_temp_reason',
+                    'actions': [{'name': 'resolve_poi', 'input': '{"query":"test_temp_name"}'}]
+                    if control == 'CONTINUE' else []}
+        return SimpleNamespace(success=True, response='```json\n'+json.dumps(decision)+'\n```')
 
     def test_temp_read_input(prompt: str) -> str:
-        '''提供三轮输入和一个空行，结束后以 EOF 停止。'''
-        try:
-            return next(test_temp_inputs)
-        except StopIteration:
-            raise EOFError from None
+        '''新目标只给一次；确认后更改观察可验证执行前复查。'''
+        nonlocal test_temp_answered
+        if prompt == '目标> ':
+            if test_temp_answered:
+                raise EOFError
+            test_temp_answered = True
+            return 'test_temp_goal'
+        assert test_temp_env.step.call_count == sum(e['status'] == 'EXECUTION_RETURNED' for e in test_temp_events)
+        if test_input_case == 'eof':
+            raise EOFError
+        if test_input_case == 'observation_failure':
+            test_temp_env.get_obs.return_value = SimpleNamespace(success=False)
+        task_id = test_temp_events[-1]['task_id']
+        return f'{"拒绝" if test_input_case == "reject" else "确认"} {task_id}'
 
-    run_session(test_temp_env, test_temp_agent, test_temp_read_input,
-                is_running=lambda: True, logger=Mock())
-    assert len(test_temp_contexts) == 3 and test_temp_contexts[0] is None
-    assert test_temp_contexts[1]['execution_result'] == test_input_report
-    assert test_temp_contexts[2]['error_code'] == expected_output_error
-    assert test_temp_contexts[2]['execution_result'] is None
-    assert 'test_temp_raw' not in json.dumps(test_temp_contexts[2])
+    test_temp_agent.get_action.side_effect = test_temp_decide
+    test_temp_agent.extract_decision.side_effect = lambda result: extract_decision(result.response)
+    if test_input_case == 'trace_error':
+        with pytest.raises(OSError, match='test_temp_record_failed'):
+            run_session(test_temp_env, test_temp_agent, test_temp_read_input,
+                        is_running=lambda: True, logger=test_temp_logger, record=test_temp_record)
+    else:
+        run_session(test_temp_env, test_temp_agent, test_temp_read_input,
+                    is_running=lambda: True, logger=test_temp_logger, record=test_temp_record)
+        assert test_temp_events[-1]['status'] == expected_output_status
+    assert test_temp_env.step.call_count == expected_output_calls
+    assert test_temp_contexts[0] is None
+    for previous_turn in test_temp_contexts[1:]:
+        assert previous_turn['execution_result'] == test_input_report
+    if test_input_case == 'two_rounds':
+        assert len(test_temp_contexts) == 3
+        assert len({e['task_id'] for e in test_temp_events if e['status'] == 'USER_CONFIRMED'}) == 2
+
+
+@pytest.mark.parametrize('test_input_limit', [0, 5, True])
+def test_temp_reject_invalid_limit(test_input_limit: int) -> None:
+    '''非法次数上限在观察、模型请求及任何动作之前被拒绝。'''
+    test_temp_env, test_temp_agent = Mock(), Mock()
+    with pytest.raises(ValueError, match='INVALID_MAX_DECISIONS'):
+        run_session(test_temp_env, test_temp_agent, Mock(), is_running=lambda: True,
+                    logger=Mock(), record=Mock(), max_decisions=test_input_limit)
+    test_temp_env.get_obs.assert_not_called()
+    test_temp_agent.get_action.assert_not_called()

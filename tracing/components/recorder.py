@@ -66,6 +66,10 @@ class TraceRecorder:
         )
         self._append(record.model_dump(mode='json'))
 
+    def record_agent_control(self, event: dict[str, Any]) -> None:
+        '''记录主循环持有的目标、确认及终止事实；失败直接向入口传播。'''
+        self._append({'type': 'agent_control', 'event': event})
+
     def record_skill_result(self, command: ApprovedSkillCommand, result: SkillResult) -> None:
         '''身份校验通过后保存动作结果，不执行或重试动作。'''
         record = SkillResultTraceRecord(recorded_at=datetime.now(UTC), command=command, result=result)

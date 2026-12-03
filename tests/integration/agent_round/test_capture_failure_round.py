@@ -1,4 +1,4 @@
-'''视觉工具错误经正式 ROS 主链交付；消息源、模型回复和后续动作使用测试替身。'''
+'''直接通过 RosEnv 验证视觉工具错误交付；消息源、模型回复和后续动作使用测试替身。'''
 from __future__ import annotations
 
 import hashlib
@@ -11,6 +11,7 @@ from pathlib import Path
 from threading import Thread
 from types import SimpleNamespace
 
+import action_session_fixture as test_temp_session
 import pytest
 import rclpy
 from PIL import Image as PngImage
@@ -22,7 +23,6 @@ from rosllm_srvs.srv import LLM, AtomicAction
 from sensor_msgs.msg import CameraInfo, Image
 
 import perception.adapters.ros2.inspect_image_node as test_temp_inspect_module
-from agent.entrypoints.ros_agent_srv import main
 from behavior_executor.adapters.ros2.sequence_executor_node import SequenceExecutor
 from camera.adapters.ros2.capture_photo_node import CapturePhotoServer
 from tracing import TraceReplay
@@ -37,11 +37,11 @@ from vehicle.components.world_state_aggregator import WorldStateAggregator
     ('inspect_unavailable', 'ATOMIC_ACTION_UNAVAILABLE name=inspect_image'),
     ('detector_unavailable', 'DETECTOR_UNAVAILABLE'), ('detector_timeout', 'DETECTION_TIMEOUT'),
 ])
-def test_temp_visual_failure_through_human_entry(
+def test_temp_visual_failure_through_env(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str],
     test_input_fault: str, expected_output_error: str,
 ) -> None:
-    '''正式视觉服务产生错误后，入口保存已有图片和失败结果，停止后续派发。'''
+    '''正式视觉服务产生错误后，环境步保存已有图片和失败结果，停止后续派发。'''
     test_input_detection_fault = test_input_fault in {
         'inspect_unavailable', 'detector_unavailable', 'detector_timeout'}
     test_temp_commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
@@ -49,6 +49,7 @@ def test_temp_visual_failure_through_human_entry(
     test_input_behavior = '```json\n' + '\n'.join(json.dumps({
         'name': name, 'input': json.dumps({'target_class': 'person'} if name == 'inspect_image' else {}),
     }) for name in test_input_names) + '\n```'
+    test_input_behavior = test_temp_session.test_temp_decision(test_input_behavior)
     (tmp_path / 'test_temp_case.json').write_text(json.dumps({
         'fault': test_input_fault, 'expected_error': expected_output_error,
         'behavior': test_input_behavior, 'expected_followup_call_cnt': 0,
@@ -195,7 +196,7 @@ def test_temp_visual_failure_through_human_entry(
 
     try:
         trace_path = tmp_path / 'agent.jsonl'
-        main(input_reader=test_temp_read_input, trace_path=trace_path)
+        test_temp_session.test_temp_run_sequence(input_reader=test_temp_read_input, trace_path=trace_path)
         assert test_temp_input_cnt == 2 and len(test_temp_llm_calls) == 1
         assert len(test_temp_calls) == 1 and test_temp_calls[0]['success'] == test_input_detection_fault
         assert test_temp_calls[0]['input'] == '{}' and test_temp_calls[0]['prev_output'] == ''

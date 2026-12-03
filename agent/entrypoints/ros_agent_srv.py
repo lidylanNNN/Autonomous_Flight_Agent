@@ -15,7 +15,7 @@ from tracing import TraceRecorder
 def main(
     input_reader: Callable[[str], str] | None = None, *, trace_path: Path | None = None,
 ) -> None:
-    '''Observe, wait for a human, execute valid behavior, then observe again.'''
+    '''创建目标主循环，每轮整组确认后执行；模型调用数由启动参数限制。'''
 
     owns_context = not rclpy.ok()
     if owns_context:
@@ -30,7 +30,9 @@ def main(
         node.get_logger().info(f'agent_trace_path={resolved_path}')
         env = RosEnv(node, recorder)
         agent = RosAgent(node, env.get_atomic_action_library(), recorder)
-        run_session(env, agent, input_reader or input, is_running=rclpy.ok, logger=node.get_logger())
+        run_session(env, agent, input_reader or input, is_running=rclpy.ok, logger=node.get_logger(),
+                    record=recorder.record_agent_control,
+                    max_decisions=node.declare_parameter('max_decisions', 4).value)
     finally:
         node.destroy_node()
         if owns_context and rclpy.ok():

@@ -1,4 +1,4 @@
-'''单动作入口验收；真实 API 必须显式启用，飞行与状态始终使用替身。'''
+'''RosEnv 单动作回归；真实 API 必须显式启用，飞行与状态始终使用替身。'''
 
 from __future__ import annotations
 
@@ -10,12 +10,12 @@ from threading import Thread
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock
 
+import action_session_fixture as test_temp_session
 import pytest
 import rclpy
 from rclpy.executors import MultiThreadedExecutor
 
 from agent.adapters.ros2 import llm_node
-from agent.entrypoints.ros_agent_srv import main
 from behavior_executor.adapters.ros2.sequence_executor_node import SequenceExecutor
 from evaluation.harness.mocks import MockFlightExecutionBackend
 from safety.components.config import load_safety_constraints
@@ -38,10 +38,10 @@ from vehicle.entrypoints.flight_action_service import build_flight_atomic_action
         os.environ.get('FLIGHT_M5_LIVE_API') != '1', reason='真实付费 API 仅显式启用',
     )),
 ])
-def test_single_takeoff_from_human_entry_through_model_and_gate(
+def test_temp_single_takeoff_through_env_model_and_gate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, test_input_model: str,
 ) -> None:
-    '''由实际主入口完成一次起飞请求、Gate 执行、再观察并等待人。'''
+    '''直接驱动 RosAgent/RosEnv 验证起飞请求、Gate 及再观察；不验证目标主循环。'''
     test_input_human = '请只执行一个动作：起飞到离地3米，然后等待我的下一条指令。'
     if test_input_model == 'offline':
         monkeypatch.setenv('FLIGHT_LLM_API_KEY', 'test-only-secret')
@@ -54,7 +54,7 @@ def test_single_takeoff_from_human_entry_through_model_and_gate(
             'id': 'test-response', 'model': 'deepseek-flash',
             'choices': [{'finish_reason': 'stop', 'message': {
                 'role': 'assistant',
-                'content': '```json\n{"name":"takeoff","input":"{\\"target_altitude_m\\":3}"}\n```',
+                'content': test_temp_session.test_temp_decision('```json\n{"name":"takeoff","input":"{\\"target_altitude_m\\":3}"}\n```'),
             }}],
             'usage': {'prompt_tokens': 10, 'completion_tokens': 5, 'total_tokens': 15,
                       'prompt_cache_hit_tokens': 0, 'prompt_cache_miss_tokens': 10},
@@ -151,7 +151,7 @@ def test_single_takeoff_from_human_entry_through_model_and_gate(
         raise EOFError
 
     try:
-        main(input_reader=read_input, trace_path=agent_trace_path)
+        test_temp_session.test_temp_run_sequence(input_reader=read_input, trace_path=agent_trace_path)
         reply, = TraceReplay(agent_trace_path).iter_llm_response_records()
         info = json.loads(reply.info)
         if isinstance(info.get('usage'), dict):

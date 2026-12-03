@@ -9,6 +9,7 @@ from threading import Event, Thread
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
+import action_session_fixture as test_temp_session
 import pytest
 import rclpy
 from rclpy.executors import MultiThreadedExecutor
@@ -129,15 +130,12 @@ def test_temp_main_observes_before_human_input_then_reobserves_after_llm_failure
         assert 'HumanInput: 检查当前位置' in llm.test_temp_prompts[0]
         test_temp_format = llm.test_temp_prompts[0].split('AtomicActionLibrary:', 1)[0]
         assert test_temp_format.startswith('ResponseFormat:')
-        assert 'only one ```json code block containing JSON Lines' in test_temp_format
-        assert f'1 to {_MAX_ACTIONS} actions, one JSON object per line' in test_temp_format
-        assert 'exactly "name" and "input"' in test_temp_format
-        assert 'action name from AtomicActionLibrary' in test_temp_format
-        assert 'string encoding one JSON object' in test_temp_format
-        assert 'that action input_schema' in test_temp_format
-        assert 'for parameterless actions use the string "{}"' in test_temp_format
-        assert 'Do not return a JSON array, extra fields, executable code' in test_temp_format
-        assert 'multiple code blocks, or any text outside the code block' in test_temp_format
+        assert 'one JSON object' in test_temp_format
+        assert 'schema_version (integer 1), control, actions, message' in test_temp_format
+        assert '1 to 16 actions in order' in test_temp_format
+        assert 'Only resolve_poi is enabled' in test_temp_format
+        assert 'separate human confirmation' in test_temp_format
+        assert 'Do not emit legacy JSON Lines' in test_temp_format
         assert 'state_id=state-21-1' in llm.test_temp_prompts[0]
         assert 'takeoff: 起飞到指定的正数目标高度。' in llm.test_temp_prompts[0]
         assert 'MX_UNIMPLEMENTED' not in llm.test_temp_prompts[0]
@@ -226,7 +224,7 @@ def test_temp_main_observes_before_human_input_then_reobserves_after_llm_failure
         }
         test_temp_output = capfd.readouterr()
         test_temp_terminal = test_temp_output.out + test_temp_output.err
-        assert '本轮决策失败，未派发行为' in test_temp_terminal
+        assert '本轮停止，未继续派发' in test_temp_terminal
         assert json.loads(reply.info)['error_code'] in test_temp_terminal
         assert all(record.observation in test_temp_terminal for record in observations)
         assert '动作序列执行成功' not in test_temp_terminal
@@ -240,11 +238,11 @@ def test_temp_main_observes_before_human_input_then_reobserves_after_llm_failure
 
 
 @pytest.mark.parametrize('test_input_model', ['fixed', 'api'])
-def test_temp_main_executes_two_actions_then_observes_success_and_failure(
+def test_temp_env_executes_two_actions_then_observes_success_and_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, test_input_model: str,
     capfd: pytest.CaptureFixture[str],
 ) -> None:
-    '''验证两轮人工触发、等待期间无决策，以及新观察进入下一轮 prompt。'''
+    '''直接驱动环境步，保留下层动作顺序、失败即停及观察更新回归，不验证主循环。'''
     test_temp_response = MagicMock()
     test_temp_response.__enter__.return_value = test_temp_response
     test_temp_response.status = 200
@@ -360,7 +358,7 @@ def test_temp_main_executes_two_actions_then_observes_success_and_failure(
 
     try:
         trace_path = tmp_path / 'agent.jsonl'
-        main(input_reader=test_temp_read_input, trace_path=trace_path)
+        test_temp_session.test_temp_run_sequence(input_reader=test_temp_read_input, trace_path=trace_path)
         assert observation.test_temp_call_cnt == 3
         assert len(llm.test_temp_prompts) == 2
         assert test_temp_input_boundaries == [(0, 1, 0), (1, 2, 2), (2, 3, 3)]
@@ -426,9 +424,10 @@ def test_temp_main_executes_two_actions_then_observes_success_and_failure(
 
 
 def test_temp_agent_rejects_behavior_outside_a_single_json_block() -> None:
-    test_input_response = LLM.Response(success=True, response=(
-        '```json\n{"name":"hold","input":"wait"}\n'
-        '{"name":"rtl","input":"home"}\n```'
+    '仅从统一回复提取动作，拒绝块外文本和旧版模型格式。'
+    test_input_response = LLM.Response(success=True, response=test_temp_session.test_temp_decision(
+        '```json\n{"name":"hold","input":"{}"}\n'
+        '{"name":"rtl","input":"{}"}\n```'
     ))
     assert RosAgent.extract_behavior(test_input_response).count('\n') == 1
     for test_input_text in (

@@ -109,9 +109,9 @@ HTTP、网络、预算、截断或无效响应等失败均不得成为可派发�
 
 客户端发现失败、异常或超时时可能没有 `AtomicAction.Response`；执行器必须按未知响应记录，不能伪造服务端明确拒绝。现有协议没有取消请求或任务恢复指令，客户端超时不能证明服务端已取消。物理动作的放行仍由 Safety Gate 决定。
 
-## 拟议 Agent 控制协议
+## Agent 控制协议
 
-[Agent 轮次控制契约](agent_decision.md)已确认、尚未实现，不改变以上已实现服务字段。拟统一复用 LLM.response 承载模型决策文本；只有其中的动作被编码为既有 ExecuteBehavior.behavior，控制对象不会发给执行器或原子动作服务。
+[Agent 轮次控制契约](agent_decision.md)已接入统一模型回复与终端整组确认，不改变以上服务字段。LLM.response 承载模型决策文本；只有其中的动作被编码为既有 ExecuteBehavior.behavior，控制对象不会发给执行器或原子动作服务。
 
 ## 兼容性与证据
 

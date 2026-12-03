@@ -14,19 +14,11 @@ from rosllm_srvs.srv import LLM
 from agent.components.llm_budget import BudgetError
 from agent.components.llm_provider import _LLMError, _request_completion
 
-_FIXED_BEHAVIOR = (
-    '```json\n'
-    '{"name":"hold","input":"{\\"duration_s\\":1.0}"}\n'
-    '{"name":"rtl","input":"{}"}\n'
-    '```'
-)
-
-
-
-
-
-
-
+_FIXED_BEHAVIOR = '```json\n' + json.dumps({
+    'schema_version': 1, 'control': 'CONTINUE',
+    'actions': [{'name': 'hold', 'input': '{"duration_s":1.0}'}, {'name': 'rtl', 'input': '{}'}],
+    'message': '显式固定开发回复：保持后返航；当前查询主入口会拒绝这些动作。',
+}, ensure_ascii=False) + '\n```'
 
 
 class LLMNode(Node):
