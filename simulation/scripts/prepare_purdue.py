@@ -65,15 +65,35 @@ def prepare(fetch: bool) -> dict:
         if not target.resolve().is_relative_to(model.resolve()) or not target.is_file():
             raise ValueError(f'校园网格缺失或越界: {mesh.text}')
     world = ROOT / 'simulation/worlds/purdue.sdf'
-    ET.parse(world)
+    validate_world(world, manifest)
     return {
         'world_path': str(world), 'world_name': 'purdue',
         'resource_path': str(models), 'required_entities': ['campus'],
         'source_commit': manifest['commit'], 'archive_sha256': manifest['sha256'],
         'world_sha256': hashlib.sha256(world.read_bytes()).hexdigest(),
         'reference': manifest['reference'], 'spawn_pose': manifest['spawn_pose'],
+        'model_pose': manifest.get('model_pose'),
         'flight_ready': False, 'map_ready': False,
     }
+
+
+def validate_world(path: Path, manifest: dict) -> None:
+    '''拒绝世界文件与来源清单中的地理参考或模型变换不一致。'''
+    root = ET.parse(path).getroot()
+    reference = manifest['reference']
+    if reference is not None:
+        world_reference = root.find('world/spherical_coordinates')
+        if world_reference is None:
+            raise ValueError('校园世界缺少已配置的地理参考')
+        for key in ('latitude_deg', 'longitude_deg', 'elevation'):
+            value = world_reference.findtext(key)
+            if value is None or float(value) != reference[key]:
+                raise ValueError(f'校园世界地理参考与清单不一致: {key}')
+    model_pose = manifest.get('model_pose')
+    if model_pose is not None:
+        pose = root.findtext('world/include/pose')
+        if pose is None or [float(value) for value in pose.split()] != model_pose:
+            raise ValueError('校园世界模型位姿与清单不一致')
 
 
 def validate_archive(path: Path, manifest: dict) -> None:

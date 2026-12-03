@@ -3,12 +3,12 @@ set -euo pipefail
 
 WORLD=default
 if [[ $# -eq 1 && ( "$1" == "--help" || "$1" == "-h" ) ]]; then
-  echo "Usage: $0 [--world default|baylands] (x500_mono_cam instance 0)"
+  echo "Usage: $0 [--world default|baylands|purdue] (x500_mono_cam instance 0)"
   exit 0
-elif [[ $# -eq 2 && "$1" == "--world" && ( "$2" == "default" || "$2" == "baylands" ) ]]; then
+elif [[ $# -eq 2 && "$1" == "--world" && ( "$2" == "default" || "$2" == "baylands" || "$2" == "purdue" ) ]]; then
   WORLD="$2"
 elif [[ $# -ne 0 ]]; then
-  echo "Usage: $0 [--world default|baylands]" >&2
+  echo "Usage: $0 [--world default|baylands|purdue]" >&2
   exit 2
 fi
 
@@ -31,9 +31,9 @@ if [[ "${WORLD}" == default ]]; then
   exec ros2 run ros_gz_bridge parameter_bridge --ros-args \
     -p "config_file:=${SCRIPT_DIR}/../config/camera_bridge.yaml"
 fi
-BRIDGE_CONFIG="$(mktemp /tmp/afa-baylands-camera-XXXXXX.yaml)"
+BRIDGE_CONFIG="$(mktemp /tmp/afa-camera-XXXXXX.yaml)"
 trap 'rm -f "${BRIDGE_CONFIG}"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-sed 's@/world/default/@/world/baylands/@g' "${SCRIPT_DIR}/../config/camera_bridge.yaml" > "${BRIDGE_CONFIG}"
+sed "s@/world/default/@/world/${WORLD}/@g" "${SCRIPT_DIR}/../config/camera_bridge.yaml" > "${BRIDGE_CONFIG}"
 ros2 run ros_gz_bridge parameter_bridge --ros-args -p "config_file:=${BRIDGE_CONFIG}"

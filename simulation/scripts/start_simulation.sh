@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: $0 [--model x500|x500_mono_cam] [--world default|m7-warehouse|baylands]"
+  echo "Usage: $0 [--model x500|x500_mono_cam] [--world default|m7-warehouse|baylands|purdue]"
 }
 
 SIM_MODEL="x500"
@@ -18,9 +18,9 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 case "${SIM_MODEL}" in x500|x500_mono_cam) ;; *) usage >&2; exit 2 ;; esac
-case "${SIM_WORLD}" in default|m7-warehouse|baylands) ;; *) usage >&2; exit 2 ;; esac
-if [[ "${SIM_WORLD}" == "m7-warehouse" && "${SIM_MODEL}" != "x500_mono_cam" ]]; then
-  echo "m7-warehouse requires --model x500_mono_cam" >&2
+case "${SIM_WORLD}" in default|m7-warehouse|baylands|purdue) ;; *) usage >&2; exit 2 ;; esac
+if [[ ( "${SIM_WORLD}" == "m7-warehouse" || "${SIM_WORLD}" == "purdue" ) && "${SIM_MODEL}" != "x500_mono_cam" ]]; then
+  echo "${SIM_WORLD} requires --model x500_mono_cam" >&2
   exit 2
 fi
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -51,6 +51,57 @@ stop_group() {
     done
   done
   wait "${pid}" 2>/dev/null || true
+}
+
+start_purdue() {
+  local prepared scene reply deadline existing_topics
+  prepared="$(/usr/bin/python3 "${PROJECT_ROOT}/simulation/scripts/prepare_purdue.py")"
+  if pgrep -x px4 >/dev/null || pgrep -x MicroXRCEAgent >/dev/null; then
+    echo "Existing PX4/XRCE instance; refusing to start Purdue" >&2
+    return 1
+  fi
+  existing_topics="$(timeout 5 gz topic -l)"
+  if grep -q '^/world/' <<<"${existing_topics}"; then
+    echo "Existing Gazebo world in current partition; refusing to attach Purdue" >&2
+    return 1
+  fi
+  mapfile -t purdue_args < <(/usr/bin/python3 -c '
+import json, math, pathlib, sys
+p = json.load(sys.stdin)
+x, y, z, r, pitch, yaw = map(float, p["spawn_pose"].split(","))
+cr, sr = math.cos(r/2), math.sin(r/2)
+cp, sp = math.cos(pitch/2), math.sin(pitch/2)
+cy, sy = math.cos(yaw/2), math.sin(yaw/2)
+qx, qy = sr*cp*cy-cr*sp*sy, cr*sp*cy+sr*cp*sy
+qz, qw = cr*cp*sy-sr*sp*cy, cr*cp*cy+sr*sp*sy
+model = pathlib.Path(sys.argv[1]) / "Tools/simulation/gz/models/x500_mono_cam/model.sdf"
+print(p["world_path"]); print(p["resource_path"])
+print("sdf_filename: " + json.dumps(str(model)) + " name: \"x500_mono_cam_0\" allow_renaming: false "
+      + f"pose: {{position: {{x: {x} y: {y} z: {z}}} orientation: {{x: {qx} y: {qy} z: {qz} w: {qw}}}}}")
+' "${PX4_ROOT}" <<<"${prepared}")
+  [[ "${#purdue_args[@]}" -eq 3 ]] || { echo "Invalid Purdue startup configuration" >&2; return 1; }
+  export GZ_SIM_RESOURCE_PATH="${purdue_args[1]}:${PX4_ROOT}/Tools/simulation/gz/models${GZ_SIM_RESOURCE_PATH:+:${GZ_SIM_RESOURCE_PATH}}"
+  export GZ_SIM_SYSTEM_PLUGIN_PATH="${PX4_ROOT}/build/px4_sitl_default/src/modules/simulation/gz_plugins${GZ_SIM_SYSTEM_PLUGIN_PATH:+:${GZ_SIM_SYSTEM_PLUGIN_PATH}}"
+  export PX4_GZ_STANDALONE=1 PX4_GZ_WORLD=purdue PX4_GZ_MODEL_NAME=x500_mono_cam_0
+  echo "Purdue preparation: ${prepared}"
+  setsid gz sim -r -s "${purdue_args[0]}" &
+  WORLD_PID=$!
+  deadline=$((SECONDS + 45))
+  while (( SECONDS < deadline )); do
+    kill -0 "${WORLD_PID}" 2>/dev/null || { echo "Purdue exited before ready" >&2; return 1; }
+    scene="$(timeout 6 gz service -s /world/purdue/scene/info --reqtype gz.msgs.Empty \
+      --reptype gz.msgs.Scene --timeout 5000 --req '' 2>/dev/null)" || continue
+    if grep -Fqx '  name: "campus"' <<<"${scene}" && timeout 5 gz topic -l | grep -qx /world/purdue/clock; then
+      reply="$(gz service -s /world/purdue/create --reqtype gz.msgs.EntityFactory \
+        --reptype gz.msgs.Boolean --timeout 5000 --req "${purdue_args[2]}")"
+      grep -qx 'data: true' <<<"${reply}" || { echo "Purdue vehicle creation failed" >&2; return 1; }
+      echo "Purdue world ready; vehicle created with configured full pose"
+      return 0
+    fi
+    sleep 0.2
+  done
+  echo "Purdue readiness timeout" >&2
+  return 1
 }
 
 start_warehouse() {
@@ -105,6 +156,8 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 if [[ "${SIM_WORLD}" == "m7-warehouse" ]]; then
   start_warehouse
+elif [[ "${SIM_WORLD}" == "purdue" ]]; then
+  start_purdue
 elif [[ "${SIM_WORLD}" == "baylands" ]]; then
   prepared="$(/usr/bin/python3 "${PROJECT_ROOT}/simulation/scripts/prepare_baylands.py")"
   if pgrep -x px4 >/dev/null || pgrep -x MicroXRCEAgent >/dev/null; then
@@ -157,9 +210,9 @@ PX4_SIM_MODEL="gz_${SIM_MODEL}" GZ_IP=127.0.0.1 HEADLESS=1 \
 PX4_PID=$!
 configure_headless_sitl
 echo "PX4 SITL process started; verify ground state and camera before use."
-if [[ "${SIM_WORLD}" == "m7-warehouse" ]]; then
+if [[ "${SIM_WORLD}" == "m7-warehouse" || "${SIM_WORLD}" == "purdue" ]]; then
   wait -n "${PX4_PID}" "${AGENT_PID}" "${WORLD_PID}"
-  echo "Warehouse subprocess exited" >&2
+  echo "${SIM_WORLD} subprocess exited" >&2
   exit 1
 fi
 wait "${PX4_PID}"

@@ -10,6 +10,29 @@
   "model_sdf": "purdue.sdf",
   "license": null,
   "license_status": "模型许可未确认；不能由原作者仓库的 MIT 许可推定该 fork 新增资产许可",
-  "reference": null,
-  "spawn_pose": null
+  "reference": {
+    "latitude_deg": 40.427751,
+    "longitude_deg": -86.912004,
+    "elevation": 0.0
+  },
+  "spawn_pose": "-240,-275,0.2,0,0,3.141592653589793",
+  "model_pose": [
+    -36.0,
+    -1.6,
+    3.5,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "registration_source": {
+    "url": "https://www.openstreetmap.org/api/0.6/map?bbox=-86.919,40.421,-86.903,40.434",
+    "sha256": "ca02675d862c108a6e778ff5a24b3ed57af15536d8f11007718fec5e5f716495",
+    "control_way_ids": [
+      "117146484",
+      "117147168"
+    ],
+    "target_way_id": "158307901",
+    "target_osm_version": 7,
+    "elevation_basis": "upstream simulation origin_altitude=0; not surveyed campus elevation"
+  }
 }

@@ -84,3 +84,26 @@ def test_temp_repair_preserves_not_ready(test_temp_root: Path) -> None:
     assert test_temp_result['spawn_pose'] is None
     assert test_temp_result['flight_ready'] is False
     assert test_temp_result['map_ready'] is False
+
+
+@pytest.mark.parametrize('test_input_field', ['reference', 'model_pose'])
+def test_temp_world_registration_mismatch_rejected(
+    test_temp_root: Path, test_input_field: str,
+) -> None:
+    '''阻止世界位姿或经纬度改动后，准备入口仍返回旧清单中的导航参考。'''
+    test_temp_archive(test_temp_root, 'purdue/purdue.sdf')
+    test_temp_path = test_temp_root / 'configs/purdue/resources.json'
+    test_temp_manifest = json.loads(test_temp_path.read_text())
+    test_temp_manifest['reference'] = {'latitude_deg': 40, 'longitude_deg': -86, 'elevation': 0}
+    test_temp_manifest['model_pose'] = [-36, -1.6, 3.5, 0, 0, 0]
+    test_temp_world = '<sdf><world><spherical_coordinates><latitude_deg>40</latitude_deg>' \
+        '<longitude_deg>-86</longitude_deg><elevation>0</elevation></spherical_coordinates>' \
+        '<include><pose>-36 -1.6 3.5 0 0 0</pose></include></world></sdf>'
+    if test_input_field == 'reference':
+        test_temp_world = test_temp_world.replace('<latitude_deg>40', '<latitude_deg>41')
+    else:
+        test_temp_world = test_temp_world.replace('<pose>-36 ', '<pose>-40 ')
+    test_temp_path.write_text(json.dumps(test_temp_manifest))
+    (test_temp_root / 'simulation/worlds/purdue.sdf').write_text(test_temp_world)
+    with pytest.raises(ValueError, match='不一致'):
+        prepare_purdue.prepare(False)
