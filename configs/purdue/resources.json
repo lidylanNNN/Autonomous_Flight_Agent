@@ -1,0 +1,15 @@
+{
+  "repository": "kpant14/gnss_multipath_plugin",
+  "commit": "dd3e66f0479b292cbb8c9e547ec52fa0ad6d1a89",
+  "url": "https://raw.githubusercontent.com/kpant14/gnss_multipath_plugin/dd3e66f0479b292cbb8c9e547ec52fa0ad6d1a89/models/purdue.zip",
+  "archive": "purdue.zip",
+  "bytes": 26240922,
+  "git_blob": "adcf17bdf8083fdf3fed64a1652ab861dd6abadd",
+  "sha256": "5aaa49a4378cfacc93fe2161c9e3623c4f3d3128e0940f04981d1d00b30fd767",
+  "model_name": "purdue",
+  "model_sdf": "purdue.sdf",
+  "license": null,
+  "license_status": "模型许可未确认；不能由原作者仓库的 MIT 许可推定该 fork 新增资产许可",
+  "reference": null,
+  "spawn_pose": null
+}
