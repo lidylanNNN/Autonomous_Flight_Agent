@@ -1,0 +1,30 @@
+--- a/src/modules/simulation/gz_bridge/GZBridge.cpp
++++ b/src/modules/simulation/gz_bridge/GZBridge.cpp
+@@ -244,12 +244,21 @@
+ 	report.device_id = id.devid;
+ 	report.temperature = this->_temperature;
+ 
+-	// FIMEX: once we're on jetty or later
+-	// The magnetometer plugin publishes in units of gauss and in a weird left handed coordinate system
+-	// https://github.com/gazebosim/gz-sim/pull/2460
+-	report.x = -msg.field_tesla().y();
+-	report.y = -msg.field_tesla().x();
+-	report.z = msg.field_tesla().z();
++	// Backport of PX4 PR #28877: standard Gazebo FLU/tesla, legacy fallback.
++	const double x = msg.field_tesla().x();
++	const double y = msg.field_tesla().y();
++	const double z = msg.field_tesla().z();
++	if (sqrt(x*x + y*y + z*z) > 1e-2) {
++		static bool warned = false;
++		if (!warned) { PX4_WARN("Legacy Gazebo magnetometer: heading may be wrong"); warned = true; }
++		report.x = -y;
++		report.y = -x;
++		report.z = z;
++	} else {
++		report.x = x * 1e4;
++		report.y = -y * 1e4;
++		report.z = -z * 1e4;
++	}
+ 
+ 	_sensor_mag_pub.publish(report);
+ }

@@ -18,6 +18,8 @@ ros2:
   distro: "Jazzy"
   python_client: "rclpy"
 
+# Purdue overlays this base with the pinned repair in configs/purdue/magnetometer.json.
+# System Gazebo stays at the version below; Purdue uses a local corrected plugin.
 px4:
   version_family: "v1.16.x"
   branch_or_tag: "v1.16.2"

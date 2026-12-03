@@ -1,0 +1,19 @@
+{
+  "px4_commit": "54f0455ffcd755534539a7cf33a09a20bf71d29d",
+  "official_fix": "https://github.com/PX4/PX4-Autopilot/commit/0462e3a31e7f0a6f6f05a5e094bee8a52e8759ec",
+  "px4_original_sha256": "b1b79452e091f65d1baa6f6d3ad3869bbb86de0a3d2e6f7f17d1758cefca8e42",
+  "px4_fixed_sha256": "39a6248e273fc998a8b75882e111e635c4d2588d856b226c8bdff21faac5868b",
+  "patch_sha256": "79c6a561f9247fde0f4852b04a5a37130b4c6b04aad624e1ddd271eb7ff66d79",
+  "gazebo_version": "8.15.0",
+  "gazebo_sources": {
+    "Magnetometer.cc": {
+      "sha256": "4c2eab47814932a4df6b6255f46e379b1aa0feb41b248fd0ee13213d56a3016d",
+      "url": "https://raw.githubusercontent.com/gazebosim/gz-sim/gz-sim8_8.15.0/src/systems/magnetometer/Magnetometer.cc"
+    },
+    "Magnetometer.hh": {
+      "sha256": "014070ad50bd4135363ef6e35bec53e962334e731a2192c36ec40a62ab1776a7",
+      "url": "https://raw.githubusercontent.com/gazebosim/gz-sim/gz-sim8_8.15.0/src/systems/magnetometer/Magnetometer.hh"
+    }
+  },
+  "x500_base_sha256": "d97e53de8c50f167b0b3a4f86dc21413236387f7b72cb817549362b63534e83c"
+}

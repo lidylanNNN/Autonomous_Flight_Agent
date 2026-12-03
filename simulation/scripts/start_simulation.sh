@@ -30,6 +30,7 @@ AGENT_BIN="${XRCE_AGENT_BIN:-${HOME}/.local/bin/MicroXRCEAgent}"
 XRCE_PORT="${XRCE_PORT:-8888}"
 PX4_PARAM_BIN="${PX4_ROOT}/build/px4_sitl_default/bin/px4-param"
 PX4_ROOTFS="${PX4_ROOT}/build/px4_sitl_default/rootfs"
+PX4_ARGS=()
 
 [[ -x "${AGENT_BIN}" ]] || { echo "MicroXRCEAgent not found: ${AGENT_BIN}" >&2; exit 1; }
 [[ -d "${PX4_ROOT}" ]] || { echo "PX4 source not found: ${PX4_ROOT}" >&2; exit 1; }
@@ -54,7 +55,7 @@ stop_group() {
 }
 
 start_purdue() {
-  local prepared scene reply deadline existing_topics
+  local prepared scene reply deadline existing_topics magnetic
   prepared="$(/usr/bin/python3 "${PROJECT_ROOT}/simulation/scripts/prepare_purdue.py")"
   if pgrep -x px4 >/dev/null || pgrep -x MicroXRCEAgent >/dev/null; then
     echo "Existing PX4/XRCE instance; refusing to start Purdue" >&2
@@ -65,6 +66,15 @@ start_purdue() {
     echo "Existing Gazebo world in current partition; refusing to attach Purdue" >&2
     return 1
   fi
+  magnetic="$(/usr/bin/python3 "${PROJECT_ROOT}/simulation/scripts/prepare_purdue_magnetometer.py")"
+  mapfile -t magnetic_args < <(/usr/bin/python3 -c '
+import json,sys
+p=json.load(sys.stdin)
+for key in ("plugin_path", "model_path", "rootfs"): print(p[key])
+' <<<"${magnetic}")
+  [[ "${#magnetic_args[@]}" -eq 3 ]] || return 1
+  PX4_ROOTFS="${magnetic_args[2]}"
+  PX4_ARGS=(-w "${PX4_ROOTFS}" "${PX4_ROOT}/build/px4_sitl_default/etc")
   mapfile -t purdue_args < <(/usr/bin/python3 -c '
 import json, math, pathlib, sys
 p = json.load(sys.stdin)
@@ -80,8 +90,8 @@ print("sdf_filename: " + json.dumps(str(model)) + " name: \"x500_mono_cam_0\" al
       + f"pose: {{position: {{x: {x} y: {y} z: {z}}} orientation: {{x: {qx} y: {qy} z: {qz} w: {qw}}}}}")
 ' "${PX4_ROOT}" <<<"${prepared}")
   [[ "${#purdue_args[@]}" -eq 3 ]] || { echo "Invalid Purdue startup configuration" >&2; return 1; }
-  export GZ_SIM_RESOURCE_PATH="${purdue_args[1]}:${PX4_ROOT}/Tools/simulation/gz/models${GZ_SIM_RESOURCE_PATH:+:${GZ_SIM_RESOURCE_PATH}}"
-  export GZ_SIM_SYSTEM_PLUGIN_PATH="${PX4_ROOT}/build/px4_sitl_default/src/modules/simulation/gz_plugins${GZ_SIM_SYSTEM_PLUGIN_PATH:+:${GZ_SIM_SYSTEM_PLUGIN_PATH}}"
+  export GZ_SIM_RESOURCE_PATH="${magnetic_args[1]}:${purdue_args[1]}:${PX4_ROOT}/Tools/simulation/gz/models${GZ_SIM_RESOURCE_PATH:+:${GZ_SIM_RESOURCE_PATH}}"
+  export GZ_SIM_SYSTEM_PLUGIN_PATH="${magnetic_args[0]}:${PX4_ROOT}/build/px4_sitl_default/src/modules/simulation/gz_plugins${GZ_SIM_SYSTEM_PLUGIN_PATH:+:${GZ_SIM_SYSTEM_PLUGIN_PATH}}"
   export PX4_GZ_STANDALONE=1 PX4_GZ_WORLD=purdue PX4_GZ_MODEL_NAME=x500_mono_cam_0
   echo "Purdue preparation: ${prepared}"
   setsid gz sim -r -s "${purdue_args[0]}" &
@@ -206,7 +216,7 @@ make px4_sitl
 # Bash 后台命令可能从 /dev/null 读取；冻结 PX4 的 pxh 会在 EOF 时忙循环。
 # 复用 gz_<model> 目标的环境，以 -d 禁用本地 pxh，保留飞控日志和信号退出。
 PX4_SIM_MODEL="gz_${SIM_MODEL}" GZ_IP=127.0.0.1 HEADLESS=1 \
-  setsid "${PX4_ROOT}/build/px4_sitl_default/bin/px4" -d &
+  setsid "${PX4_ROOT}/build/px4_sitl_default/bin/px4" -d "${PX4_ARGS[@]}" &
 PX4_PID=$!
 configure_headless_sitl
 echo "PX4 SITL process started; verify ground state and camera before use."

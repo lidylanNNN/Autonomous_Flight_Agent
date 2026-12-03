@@ -90,10 +90,126 @@ Gazebo 8.15.0 真实服务进程返回 campus、terrain、buildings 实体。第
 
 本批没有 PX4、ROS、LLM 或飞行动作，Gazebo 核验实例已关闭。`reference` 和候选 `spawn_pose` 已写入配置，但 `flight_ready`、`map_ready` 继续为 false：仿真启动、地图位置校验、相机和 Agent 入口尚未接入。下一批在正式仿真入口接上该配置，验证真实飞机地面状态与相机，再推进观察位置与人物布局。
 
-## 第三批进度（2026-12-03，真实地面验收待运行）
+## 第三批结果（2026-12-03，基线 3fb4f3d）
 
-已接入校园仿真启动分支、完整位姿生成飞机并由 PX4 连接，以及校园相机桥路径；世界新增 IMU、NavSat、气压、磁力计和相机所需的原生系统。Shell 语法、消息导入、现有 8 项资源回归、Ruff 及 SDF 检查通过。未用这些静态检查声明 GPS、相机或飞机状态已验证。
+用户授权后，重新核对旧 MicroXRCEAgent 的 PID、进程名和启动时间，再终止该实例。从正式 `start_simulation.sh --model x500_mono_cam --world purdue` 启动真实 Gazebo、PX4、XRCE，等待 PX4 启动成功后运行正式校园相机桥。没有 Agent、LLM、飞行服务或控制指令；全过程只做地面检查。
 
-首次实际调用在已有实例保护处被拒绝：系统存在 2026-12-02 17:49:30 启动的 MicroXRCEAgent（PID 149754），未检测到 PX4。该进程早于本轮且归属未确认，未擅自停止；已请求用户决定是否停止后继续。没有新启动校园 Gazebo、飞机或相机桥，没有发送飞行指令。
+### 已通过与未通过
 
-拒绝证据：[实际启动日志](../artifacts/purdue/vehicle_ground_01/simulation.log)、[范围记录](../artifacts/purdue/vehicle_ground_01/test_temp_result.json)。待旧实例处理后，从正式脚本重新采集 GPS、落地未解锁状态、实际航向和相机帧，再报告第三批验收结果。
+| 检查 | 实际结果 |
+|---|---|
+| 起点与 GPS | 实际模型在东 -240、北 -275 米，朝西；GPS 换算位置与预设差约 0.71 米，全球/局部位置有效 |
+| 落地与解锁状态 | landed=true；采样期间未出现 ARMED，结束状态为 DISARMED |
+| 相机 | 连续递增时间戳，1280×960 rgb8，取得非空地面画面 |
+| 航向一致性 | **未通过**：实际朝西，PX4 估计偏约 21.13°；不能据此进入飞行验收 |
+
+地面图片只能证明相机链路和地面视野，不证明屋顶覆盖、人员检测或任务入口已接入。`flight_ready`、`map_ready` 继续为 false。未验收所有解锁前检查，也没有起飞。
+
+### 排错与对照
+
+显式指定校园磁场后，地面复验仍有约 21° 航向差，未解决问题；该次世界、清单、准备脚本和测试改动已全部撤回。Gazebo 的磁力计系统会按地理坐标更新磁场，不能把世界默认磁场差异直接认作根因。源代码线索见 [Gazebo Magnetometer](https://github.com/gazebosim/gz-sim/blob/gz-sim8/src/systems/magnetometer/Magnetometer.cc)；分支源码不代替本机二进制的完整行为验证。
+
+读取本机 ULog 发现继承的 `CAL_ACC0_XOFF=0.5502935`，静止时估计俯仰约 -3.25°。保留同一生产入口，单次通过 PX4 已有环境变量覆盖将三轴加速度计偏移归零；估计俯仰降至约 -0.006°，航向差降至 **13.55°**。这证实旧校准影响了姿态和航向，但没有解释全部航向偏差；当时剩余磁力计坐标/模型兼容性尚未定位；后续只读复算结论见下节，修复仍未实施。
+
+对照前保存两个参数文件，关闭本轮进程后逐字节恢复并核对 SHA256；未修改冻结 PX4 源码或提交持久飞控参数调整。后续应先解决校准状态的可重复性及下节确认的磁场转换问题，再核验屋顶观察视角；不通过调整航向真值或放宽阈值使验收通过。
+
+### 证据与边界
+
+- [原参数地面结果](../artifacts/purdue/vehicle_ground_03/test_temp_result.json)、[相机图片](../artifacts/purdue/vehicle_ground_03/camera.png)、[模型实际位姿](../artifacts/purdue/vehicle_ground_03/test_temp_vehicle_pose.json)。
+- [原参数磁力计数据](../artifacts/purdue/vehicle_ground_05/test_temp_magnetometer.json)及 [PX4 磁偏角](../artifacts/purdue/vehicle_ground_05/test_temp_declination_parameter.txt)。
+- [归零对照结果](../artifacts/purdue/vehicle_ground_06/test_temp_result.json)、[ULog 姿态对比](../artifacts/purdue/vehicle_ground_06/test_temp_attitude_comparison.json)；保留的原参数副本位于同目录。
+- `vehicle_ground_02` 因采集脚本使用错误状态话题而失败；改为实际 `/fmu/out/vehicle_status_v1` 后取得状态。这是采集错误，不记作业务故障。
+- `vehicle_ground_04` 保留显式磁场无效的失败记录；没有用后续基本地面检查覆盖它。
+
+本批新增证据是生产装配后的真实地面状态、相机及校准对照，未新增业务代码或单元测试。所有本轮进程组已退出。下一批唯一目标是定位并修正地面航向偏差，修复方式确定后再更新对应实现和回归。
+
+## 航向原因确认（2026-12-03，只读复算）
+
+本机安装 `libgz-sim8` / plugins 为 `8.15.0-1~noble`。使用对应 [8.15.0 标签源码](https://github.com/gazebosim/gz-sim/blob/gz-sim8_8.15.0/src/systems/magnetometer/Magnetometer.cc)，复算 `vehicle_ground_06` 已保存的真实传感器及 ULog，不再启动仿真或修改参数。
+
+### 已确认机制
+
+1. **旧校准导致姿态倾斜**：前述临时归零对照已证实它使航向误差由约 21.13° 降为 13.55°；旧参数最初由谁、何时写入尚未追溯，不能据此认定是某次操作。
+2. **Gazebo 对负经度查表索引错误**：源码第 180–181 行注释要求向下取整，实际使用 `static_cast<int>` 向零截断。当前位置经度约 -86.9148° 被选到 -80° 网格，插值比例再被钳为 0；算出磁偏角 **-9.12758°**。仅换成 floor 的离线对照为 -4.25779°；后者仍与 PX4 磁模型不同，不能将这一处修改视为完整修复。
+3. **当前兼容转换使磁偏角符号翻转**：世界未覆盖插件默认 `use_earth_frame_ned=true`，插件将 NED 分量作为 Gazebo 世界向量交给传感器。冻结 PX4 `GZBridge.cpp` 第 253–255 行再按 `(-msg.y, -msg.x, msg.z)` 转换。结合实际模型朝西的旋转，世界东向磁场分量被反号，等效磁偏角由 -9.12758° 变为 +9.12758°。PX4 则按自身模型的 **-4.41738°** 修正磁北方向，二者不一致。
+
+### 数值闭合与验证边界
+
+西向真实航向为 -90°。在归零校准、姿态近水平时，上述链路预测估计航向：`-90° + (-9.12758°) + (-4.41738°) = -103.54496°`。ULog 实际为 **-103.55327°**，差 **0.00831°**。因此剩余约 13.55° 已由查表和坐标转换机制解释，不再只标作“疑似兼容问题”。
+
+复算出的 Gazebo 三轴磁场与已保存输出各轴相差小于 0.001 gauss；现有桥转换结果也与 ULog 的 `vehicle_magnetometer` 在同一误差内。该容差考虑采样时刻不同、噪声及微小姿态差；不是飞行通过阈值。插件保留 gauss 与 PX4 预期单位一致，本次不能把单位名称误导直接判为角度偏差原因。
+
+[复算脚本](../artifacts/purdue/heading_diagnosis_01/test_temp_verify.py)、[数值结果](../artifacts/purdue/heading_diagnosis_01/test_temp_result.json)及同目录固定版本源码保存为证据。源码 SHA256 为 `4c2eab47814932a4df6b6255f46e379b1aa0feb41b248fd0ee13213d56a3016d`。这是源码与实际日志互相印证的根因定位；没有修改安装库或冻结 PX4，尚无修复后地面复验。
+
+## 三因素交叉验证（2026-12-03）
+
+新增价值是把“根因公式吻合”推进到单项与组合改动的反事实比较；仍不改安装库、冻结 PX4 或生产配置。直接从固定版本源码抽取原表及原查表方法，分别编译原实现和仅将截断换成 floor 的实现；结果与前批独立 Python 实现的磁偏角均在 0.0001° 内一致。
+
+### 坐标转换具体问题
+
+Gazebo 世界使用 ENU（东、北、上），原插件默认却将 NED（北、东、下）分量直接设置为世界向量。现有 PX4 桥再转换为 `(-msg.y, -msg.x, msg.z)`；二者组合使真实世界磁场的东向分量反号。ENU 世界向量、机体 FLU 与 PX4 机体 FRD 是不同坐标，不能用一次交换世界轴代替按飞机姿态的变换。
+
+例如飞机水平朝西，正确机体 FRD 磁场应为 `(-E, N, D)`；当前实际链路却给出 `(E, N, D)`。其中 N/E/D 是磁场的北/东/下分量；前向轴符号错误使磁偏角被反向解释。交叉验证中的“一致转换”指世界先使用 `(E,N,-D)` 的 ENU 磁场，再将传感器机体 FLU 按 `(x,-y,-z)` 转成 FRD，并保留 gauss 单位；不是仅在当前姿态手动改一个符号。
+
+使用独立的二维旋转公式，分别检查模型 ENU 航向 0°、90°、180°、270°：原链路都产生 `D_px4 + D_gz` 的航向误差，一致转换都产生 `D_px4 - D_gz`。因此反号不是朝西这个特定姿态才出现。
+
+### 单项与组合结果
+
+以下是水平姿态的离线预测，误差定义为估计航向减去实际航向。坐标列表示整条链路是否一致，不将根因全部归咎于 PX4 某一行。
+
+| 取整 | 坐标链路 | 预测航向误差 |
+|---|---|---|
+| 原截断 | 原链路 | -13.54496° |
+| floor | 原链路 | -8.67517° |
+| 原截断 | 一致转换 | +4.71020° |
+| floor | 一致转换 | -0.15959° |
+
+单独修正取整，在原链路下改变 +4.86979°；单独使坐标一致，在原查表下改变 +18.25517°，误差跨过零点。这两项有交互，不能把上述改变量当作可直接相加的独立“占比”。两项都一致后的约 -0.16° 来自 Gazebo 旧磁场表与 PX4 磁场模型差异。
+
+加速度计复用已有真实 PX4 对照：原三轴偏移时误差 -21.12847°，三轴归零后 -13.55327°，当前磁场条件下差 **-7.57520°**；不能声称已单独隔离 X 轴。把两次实际 roll/pitch 代入独立倾斜补偿公式，分别预测 -21.20284° 与 -13.54878°，与实测相差约 0.07437°、0.00449°，支持倾斜补偿的解释。
+
+八组合离线矩阵还固定了两次已测姿态，未重新求解 EKF，因此修改磁场后的姿态列只是敏感性分析，不能冒充八组真实 PX4 实验。真实加速度计对照是两次运行，不是多次统计评测；两项磁场修正尚无修改后 SITL 实测。加速度计与磁场条件同样有耦合，不能假定其影响永远为 7.57520°。
+
+[交叉验证脚本](../artifacts/purdue/heading_cross_validation_01/test_temp_cross_verify.py)、[完整结果](../artifacts/purdue/heading_cross_validation_01/test_temp_result.json)及两份编译用 C++ 源码保存在同目录。两份查表程序编译、原链路对实测的断言、四朝向转换断言及独立实现对照均通过；`git diff --check` 通过。没有解锁、飞行或持久参数修改。
+
+## PX4 上游更新核对（2026-12-03）
+
+实际读取 [PX4 当前 main 的 GZBridge.cpp](https://github.com/PX4/PX4-Autopilot/blob/main/src/modules/simulation/gz_bridge/GZBridge.cpp#L539)，已存在对应磁力计处理：标准模式要求 Gazebo 的 `use_units_gauss=false`、`use_earth_frame_ned=false`，按 FLU→FRD 转换并将 tesla 换算为 gauss；同时按磁场量级检测旧模式，保留原映射并明确警告旧模式会使航向错误。它按实际输出量级判断模式，不是按 Gazebo 版本号自动切换。
+
+本机冻结版本 `54f0455ffcd755534539a7cf33a09a20bf71d29d` 没有上述标准模式分支。重试公开提交 API 后，确认对应提交为 [`0462e3a`](https://github.com/PX4/PX4-Autopilot/commit/0462e3a31e7f0a6f6f05a5e094bee8a52e8759ec)，作者日期 2026-09-30，标题为 `fix(gz_bridge): use the corrected Gazebo magnetometer frame and units`，关联 [PR #28877](https://github.com/PX4/PX4-Autopilot/pull/28877)。尚未确认所属发行版；随后成功取得官方补丁，配套配置与模型更新范围见下段。旧经度查表及校准问题不因桥接更新自动消失。本轮没有更新本机 PX4 或生产配置。
+
+最新源码副本及 SHA256 保存在 `heading_cross_validation_01/test_temp_px4_upstream_main_GZBridge.cpp` 和 `test_temp_px4_upstream_source.json`。此前直接建议自行修改 PX4 的顺序不妥，应先评估上游现有更新的适用范围及最小回移方案，再按结构变更流程确认与地面复验。
+
+官方补丁核实：该提交同时修改 `server.config`，将 `use_units_gauss` 和 `use_earth_frame_ned` 都设为 false；桥接按 FLU→FRD、tesla→gauss 处理标准输出，按量级保留旧输出分支并警告。提交还将 gz 模型子模块从 `bb0b9cf974acf4f1bcb5f5fcf80b88841562dea9` 更新为 `a15af9628536914ff7201c992fce5e3cb5d70db9`，其中磁力计噪声随单位切换为 tesla，不能只摘取桥接公式和两个开关而遗漏噪声配置。该修复利用 Gazebo 8.6 已提供的模式，不是依赖新 Gazebo 默认值自动变化。本项目自建世界显式加载插件，升级桥接也不会自动修改世界中的插件参数。官方补丁副本保存在 `heading_cross_validation_01/test_temp_px4_official_mag.patch`；未应用补丁。
+
+## 航向修复实施范围（用户已授权“修复然后继续”）
+
+唯一目标：让正式校园入口的真实飞机地面航向与 Gazebo 位姿一致，同时保持 GPS、落地未解锁状态和相机可用。复用八组合离线证据，新增修复后生产入口复验；不以单测代替实际通过。
+
+实施：保留冻结 PX4 基线，仅回移 PR #28877 的磁力计接收处理，补丁与原文件哈希留在仓库；校园世界启用标准 ENU/tesla 模式，校园模型副本将磁力计噪声同比缩放。Gazebo 8.15.0 固定源码仅修正负经纬度取整，编译为项目局部插件并由校园世界显式加载，不替换系统安装库。校园使用独立 PX4 rootfs，不导入共享目录的遗留校准。来源、补丁、编译产物及 PX4 文件校验由准备脚本负责，拒绝未知改动。
+
+影响：仿真准备/启动边界；不变更飞行动作、Safety、Agent 或工具契约。旧世界继续使用原 Gazebo 插件和原参数目录，桥接保留旧输出分支。风险是外部 PX4 需重新编译、插件与本机库 ABI 必须一致，以及模型噪声单位需要同步。
+
+回滚：先结束本轮进程，反向应用本批 PX4 补丁并重新编译；撤回校园世界和启动接线，原系统 Gazebo 库、共享 PX4 参数文件及源模型保持原样。保留修复前后证据，不通过放宽航向阈值或改变飞机真实朝向验收。先以 2° 航向误差门限地面验证，尚不声明飞行或楼顶任务通过。
+
+## 航向修复结果（2026-12-03）
+
+本批实际采用已授权范围：冻结 PX4 `54f0455` 加仓库内最小补丁，保留原传感器发布接口，回移 PR #28877 的标准 FLU/tesla 处理及旧模式回退；没有升级整个 PX4 或模型子模块。局部 Gazebo 插件沿用 8.15.0 固定源码，仅修正经纬度取整，校园显式启用 ENU/tesla。模型副本三轴噪声从 `0.0001 gauss` 同比换为 `1e-8 tesla`，源模型不变。来源和文件哈希见[磁力计锁定清单](../configs/purdue/magnetometer.json)。
+
+正式入口创建/持有局部 Gazebo 插件和校园 PX4 rootfs，按原流程创建飞机，再启动 PX4 和相机桥；准备脚本只在显式 `--apply-px4` 时修改外部源码。新 rootfs 不导入共享参数，实际 ULog 的三轴加速度计偏移为 0；共享参数文件 SHA256 与修复前完全一致。
+
+真实地面复验 `vehicle_ground_07` 通过：朝西模型的 PX4 估计航向误差 **-0.09535°**，小于预先指定 2° 门限；GPS 与预设起点差 **0.70561 米**，全球/局部位置有效。落地为 true，41 条解锁状态采样均未解锁；1280×960 rgb8 相机连续三帧时间递增。没有 Agent、LLM、动作服务或飞行指令。
+
+[实际结果](../artifacts/purdue/vehicle_ground_07/test_temp_result.json)、[地面图片](../artifacts/purdue/vehicle_ground_07/camera.png)、[复现清单及二进制/插件哈希](../artifacts/purdue/vehicle_ground_07/test_temp_repair_manifest.json)均保留。[标准输出核对](../artifacts/purdue/vehicle_ground_07/test_temp_standard_mode.json)另确认实际 Gazebo 三轴单位为 tesla，按新转换后与 PX4 ULog 各轴相差不超过 0.001 gauss。原失败证据用同一 2° 角误差条件回放检查：原参数约 21°、归零后约 13.55° 均拒绝，修复后才通过；这是既有失败日志对门限有效性的检查，没有额外执行故障飞行。
+
+验证：校园磁力计来源保护新增两项检查，能拒绝未知 PX4 基线和同长度文件篡改；连同原校园、Baylands 准备回归共 **10 项通过**。Shell 语法、Ruff、真实局部插件编译、PX4 编译和 `git diff --check` 通过。仍只验收地面链路，`flight_ready`、`map_ready` 为 false，未验收全部解锁前检查或其他世界的真实运行。
+
+## 屋顶静态观察结果（2026-12-03）
+
+修复地面航向后继续 U01a2：在独立 Gazebo 实例中，将**原 x500_mono_cam 模型设为 static**，放在世界东 -230、北 -275、高 24 米，朝西，保持原固定前视相机与内参。未启动 PX4，没有起飞或模拟到达航段。由正式校园相机桥取得[实际屋顶画面](../artifacts/purdue/roof_view_01/camera.png)。
+
+相机世界位置为东 -230.12、北 -275.03、高 24.242 米，目标屋面 z=14.12421 米。冻结模型在目标附近的 18 个水平屋面三角面以 0.5 米间隔采样，共 3414 点；按实际 CameraInfo 投影，全部入镜。对全部冻结建筑三角面做有限射线遮挡检查，样点均无前方建筑遮挡。像素范围约 u=248–992、v=588–667，只占较窄的画面带，仍需人物尺度与检测验证，不能据此报告楼顶无人。
+
+[静态放置范围](../artifacts/purdue/roof_view_01/test_temp_scope.json)、[实际相机内参](../artifacts/purdue/roof_view_01/test_temp_camera_info.json)、[网格投影/遮挡结果](../artifacts/purdue/roof_view_01/test_temp_visibility.json)及脚本均保留。几何采样不等于逐像素覆盖或人员检出；当前未布置人物，不包含动态遮挡或飞行路径安全证明。Gazebo、相机桥及本轮飞控进程已关闭。
+
+下一批先在同一候选视角核对人物的实际像素尺度和可见性，再推进屋顶有人/无人/仅地面有人配置及检测对照；校园任务入口、正式查询目录与飞行航段仍是后续工作。
