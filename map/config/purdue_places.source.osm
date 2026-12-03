@@ -1,0 +1,65 @@
+<?xml version='1.0' encoding='utf-8'?>
+<osm version="0.6" generator="Autonomous Flight Agent frozen local excerpt" attribution="© OpenStreetMap contributors" license="https://opendatacommons.org/licenses/odbl/1-0/">
+  <bounds minlat="40.4210000" minlon="-86.9190000" maxlat="40.4340000" maxlon="-86.9030000" />
+  <node id="1705342250" visible="true" version="2" changeset="102959974" timestamp="2021-04-15T03:39:15Z" user="AwwJeez" uid="9625789" lat="40.4254646" lon="-86.9150901" />
+  <node id="1705342252" visible="true" version="2" changeset="102959974" timestamp="2021-04-15T03:39:15Z" user="AwwJeez" uid="9625789" lat="40.4250759" lon="-86.9150823" />
+  <node id="1705342255" visible="true" version="2" changeset="102959974" timestamp="2021-04-15T03:39:15Z" user="AwwJeez" uid="9625789" lat="40.4250752" lon="-86.9152946" />
+  <node id="1705342257" visible="true" version="2" changeset="102959974" timestamp="2021-04-15T03:39:15Z" user="AwwJeez" uid="9625789" lat="40.4254638" lon="-86.9153046" />
+  <node id="3061363950" visible="true" version="3" changeset="103229091" timestamp="2021-04-20T02:26:43Z" user="AwwJeez" uid="9625789" lat="40.4253525" lon="-86.9150662">
+    <tag k="entrance" v="yes" />
+  </node>
+  <node id="3061363952" visible="true" version="3" changeset="103229091" timestamp="2021-04-20T02:26:43Z" user="AwwJeez" uid="9625789" lat="40.4251925" lon="-86.9150638">
+    <tag k="entrance" v="yes" />
+  </node>
+  <node id="8630754027" visible="true" version="1" changeset="102959974" timestamp="2021-04-15T03:39:15Z" user="AwwJeez" uid="9625789" lat="40.4253838" lon="-86.9150896" />
+  <node id="8630754028" visible="true" version="1" changeset="102959974" timestamp="2021-04-15T03:39:15Z" user="AwwJeez" uid="9625789" lat="40.4253838" lon="-86.9150664" />
+  <node id="8630754029" visible="true" version="1" changeset="102959974" timestamp="2021-04-15T03:39:15Z" user="AwwJeez" uid="9625789" lat="40.4251607" lon="-86.9150637" />
+  <node id="8630754030" visible="true" version="1" changeset="102959974" timestamp="2021-04-15T03:39:15Z" user="AwwJeez" uid="9625789" lat="40.4251606" lon="-86.9150828" />
+  <node id="8630754031" visible="true" version="1" changeset="102959974" timestamp="2021-04-15T03:39:15Z" user="AwwJeez" uid="9625789" lat="40.4251565" lon="-86.9152951" />
+  <node id="8630754032" visible="true" version="1" changeset="102959974" timestamp="2021-04-15T03:39:15Z" user="AwwJeez" uid="9625789" lat="40.4252243" lon="-86.9153076" />
+  <node id="8630754033" visible="true" version="1" changeset="102959974" timestamp="2021-04-15T03:39:15Z" user="AwwJeez" uid="9625789" lat="40.4251564" lon="-86.9153195" />
+  <node id="8630754034" visible="true" version="1" changeset="102959974" timestamp="2021-04-15T03:39:15Z" user="AwwJeez" uid="9625789" lat="40.4252243" lon="-86.9153199" />
+  <node id="8630754035" visible="true" version="1" changeset="102959974" timestamp="2021-04-15T03:39:15Z" user="AwwJeez" uid="9625789" lat="40.4253827" lon="-86.9153042" />
+  <node id="8630754036" visible="true" version="1" changeset="102959974" timestamp="2021-04-15T03:39:15Z" user="AwwJeez" uid="9625789" lat="40.4253144" lon="-86.9153081" />
+  <node id="8630754037" visible="true" version="1" changeset="102959974" timestamp="2021-04-15T03:39:15Z" user="AwwJeez" uid="9625789" lat="40.4253827" lon="-86.9153221" />
+  <node id="8630754038" visible="true" version="1" changeset="102959974" timestamp="2021-04-15T03:39:15Z" user="AwwJeez" uid="9625789" lat="40.4253143" lon="-86.9153217" />
+  <node id="8630754039" visible="true" version="1" changeset="102959974" timestamp="2021-04-15T03:39:15Z" user="AwwJeez" uid="9625789" lat="40.4253202" lon="-86.9150660" />
+  <node id="8630754040" visible="true" version="1" changeset="102959974" timestamp="2021-04-15T03:39:15Z" user="AwwJeez" uid="9625789" lat="40.4252228" lon="-86.9150640" />
+  <node id="8630754041" visible="true" version="1" changeset="102959974" timestamp="2021-04-15T03:39:15Z" user="AwwJeez" uid="9625789" lat="40.4253202" lon="-86.9150779" />
+  <node id="8630754042" visible="true" version="1" changeset="102959974" timestamp="2021-04-15T03:39:15Z" user="AwwJeez" uid="9625789" lat="40.4252227" lon="-86.9150774" />
+  <node id="8645624304" visible="true" version="1" changeset="103229091" timestamp="2021-04-20T02:26:43Z" user="AwwJeez" uid="9625789" lat="40.4253454" lon="-86.9153219">
+    <tag k="entrance" v="yes" />
+  </node>
+  <node id="8645624306" visible="true" version="1" changeset="103229091" timestamp="2021-04-20T02:26:43Z" user="AwwJeez" uid="9625789" lat="40.4251859" lon="-86.9153197">
+    <tag k="entrance" v="yes" />
+  </node>
+  <way id="158307901" visible="true" version="7" changeset="103229091" timestamp="2021-04-20T02:26:43Z" user="AwwJeez" uid="9625789">
+    <nd ref="1705342257" />
+    <nd ref="8630754035" />
+    <nd ref="8630754037" />
+    <nd ref="8645624304" />
+    <nd ref="8630754038" />
+    <nd ref="8630754036" />
+    <nd ref="8630754032" />
+    <nd ref="8630754034" />
+    <nd ref="8645624306" />
+    <nd ref="8630754033" />
+    <nd ref="8630754031" />
+    <nd ref="1705342255" />
+    <nd ref="1705342252" />
+    <nd ref="8630754030" />
+    <nd ref="8630754029" />
+    <nd ref="3061363952" />
+    <nd ref="8630754040" />
+    <nd ref="8630754042" />
+    <nd ref="8630754041" />
+    <nd ref="8630754039" />
+    <nd ref="3061363950" />
+    <nd ref="8630754028" />
+    <nd ref="8630754027" />
+    <nd ref="1705342250" />
+    <nd ref="1705342257" />
+    <tag k="building" v="university" />
+    <tag k="name" v="University Hall (UNIV)" />
+  </way>
+</osm>

@@ -46,3 +46,45 @@ camera/scripts/start_camera_bridge.sh --world purdue
 ```
 
 不要提前启动相机桥；clock 话题可能干扰 PX4 世界发现。启动脚本先按资源清单的完整位姿创建飞机，再让 PX4 连接，避免冻结 PX4 自行生成飞机时忽略航向。校园使用 `artifacts/purdue/px4_rootfs` 独立保存参数和日志，不继承共享目录中的旧校准；源模型也保持原样，仅为校园生成单位匹配的模型副本。修复后实际结果见[地面复验](../../plans/purdue.md#航向修复结果2026-12-03)。当前只通过地面检查，任务入口和飞行航段尚未验收，不能使用 Baylands 地图入口提交校园任务。
+
+## 校园人物场景
+
+布局位置以[人物配置](../../configs/purdue/people.json)为准；模型及许可复用 [M6 人物资源](../../configs/m6/README.md#来源与许可)。不将此配置当作 Agent 已知的人物位置。
+
+启动真实校园地面仿真时可选择 `empty`（默认无人）、`roof`（屋顶有人）、`ground`（仅地面有人）：
+
+```bash
+PURDUE_SCENE=roof simulation/scripts/start_simulation.sh --model x500_mono_cam --world purdue
+```
+
+切换在 PX4 启动前完成；配置失败时终止启动。已启动飞机实例后要换布局，先正常关闭本次仿真，再用新值重启，不在运行中的 PX4 旁切换。
+
+若只打开本页的独立校园 GUI、尚未启动 PX4，可在同一 `GZ_PARTITION` 下直接切换：
+
+```bash
+/usr/bin/python3 simulation/scripts/configure_purdue_scene.py roof
+/usr/bin/python3 simulation/scripts/configure_purdue_scene.py ground
+/usr/bin/python3 simulation/scripts/configure_purdue_scene.py empty
+```
+
+脚本每次先移除自身旧人物并等待消失，再创建并核对实际位姿；存在 PX4、世界不可达或存在未知模型时拒绝，不清理其他实体。成功 JSON 仅面向操作者，不是检测结果。验证范围与当前 HOG 限制统一见[场景验收记录](../../plans/purdue.md#u01b-正式场景入口结果2026-12-03)。
+
+## 校园地点查询
+
+在工作区根目录加载 Jazzy 和 `communication/install/setup.bash` 后，显式选择[校园地点目录](../../map/config/README.md)：
+
+```bash
+ros2 run autonomous_flight_agent resolve_poi_server \
+  --catalog "$PWD/map/config/purdue_places.json"
+```
+
+在同一 `ROS_DOMAIN_ID` 的另一终端查询：
+
+```bash
+ros2 service call /resolve_poi rosllm_srvs/srv/AtomicAction \
+  '{input: "{\"query\":\"University Hall (UNIV)\"}", prev_output: ""}'
+```
+
+当前只收录该 OSM 原名，返回唯一候选的 WGS84 代表点；简称 `University Hall` 和中文译名尚未收录。其他名称返回当前目录未找到，不自动联网。此服务不启动飞机，也不把代表点转换成飞行目标。
+
+默认不传 `--catalog` 时仍加载空目录；校园完整任务启动器和地图自动标记尚未接入，单独启动服务后不要再启动第二个同名服务。验证范围见 [U02a2b](../../plans/M7.md#u02a2b-校园真实目录接线2026-12-03)。

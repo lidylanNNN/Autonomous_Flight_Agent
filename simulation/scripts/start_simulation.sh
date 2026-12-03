@@ -56,6 +56,11 @@ stop_group() {
 
 start_purdue() {
   local prepared scene reply deadline existing_topics magnetic
+  local scene_mode="${PURDUE_SCENE:-empty}"
+  case "${scene_mode}" in
+    empty|roof|ground) ;;
+    *) echo "Invalid PURDUE_SCENE: ${scene_mode}" >&2; return 1 ;;
+  esac
   prepared="$(/usr/bin/python3 "${PROJECT_ROOT}/simulation/scripts/prepare_purdue.py")"
   if pgrep -x px4 >/dev/null || pgrep -x MicroXRCEAgent >/dev/null; then
     echo "Existing PX4/XRCE instance; refusing to start Purdue" >&2
@@ -105,6 +110,7 @@ print("sdf_filename: " + json.dumps(str(model)) + " name: \"x500_mono_cam_0\" al
       reply="$(gz service -s /world/purdue/create --reqtype gz.msgs.EntityFactory \
         --reptype gz.msgs.Boolean --timeout 5000 --req "${purdue_args[2]}")"
       grep -qx 'data: true' <<<"${reply}" || { echo "Purdue vehicle creation failed" >&2; return 1; }
+      /usr/bin/python3 "${PROJECT_ROOT}/simulation/scripts/configure_purdue_scene.py" "${scene_mode}"
       echo "Purdue world ready; vehicle created with configured full pose"
       return 0
     fi

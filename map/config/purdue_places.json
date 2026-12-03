@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "matching_version": 1,
+  "bounds": {
+    "south": 40.421,
+    "north": 40.434,
+    "west": -86.919,
+    "east": -86.903
+  },
+  "sources": [
+    {
+      "source_url": "https://www.openstreetmap.org/api/0.6/map?bbox=-86.919,40.421,-86.903,40.434",
+      "fetched_at": "2026-12-03T01:38:24.580446Z",
+      "sha256": "ca02675d862c108a6e778ff5a24b3ed57af15536d8f11007718fec5e5f716495"
+    }
+  ],
+  "places": [
+    {
+      "place_id": "osm:way:158307901",
+      "name": "University Hall (UNIV)",
+      "names": [
+        "University Hall (UNIV)"
+      ],
+      "osm_version": 7,
+      "source_url": "https://www.openstreetmap.org/way/158307901",
+      "latitude_deg": 40.425270258333335,
+      "longitude_deg": -86.91519288333332,
+      "position_basis": "osm_geometry_representative_point",
+      "building_height_m": null,
+      "roof_geometry": null,
+      "source_index": 0
+    }
+  ]
+}

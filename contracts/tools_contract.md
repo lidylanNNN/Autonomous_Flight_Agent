@@ -15,7 +15,7 @@
 | `land` | 降落并确认上锁 | [飞行动作](#飞行动作) | 已接入；[M5 受控 SITL](../plans/M5.md#4c-收口审查) |
 | `capture_photo` | 保存本次请求后的新照片及来源 | [拍照](#capture_photo)、[新鲜度](#采集有效性) | 已接入；[M6 交接](../plans/M6.md#t07b-唯一交接索引2026-11-19) |
 | `inspect_image` | 检测紧邻前项照片中的人物 | [图片检测](#inspect_image) | 已接入；固定场景范围见同上 M6 交接 |
-| `resolve_poi` | 按名称查询本地地点目录 | [地名查询](#resolve_poi) | 已接入空目录未命中路径；[U02a2a 验证范围](../plans/M7.md#u02a2a-地图查询最小接线2026-12-02) |
+| `resolve_poi` | 按名称查询本地地点目录 | [地名查询](#resolve_poi) | 已接入默认空目录与显式校园目录；[查询验证范围](../plans/M7.md#u02a2b-校园真实目录接线2026-12-03) |
 | `ask_for_information` | 向用户取得缺失的任务信息 | [待定义工具](#ask_for_information) | 仅有 M7 需求，接口未定义、未实现 |
 
 状态描述只涵盖所链接的验证范围，不代表一般可靠性或完整任务通过。新鲜度、输出字段和失败码以下方对应章节为准，索引不重复定义。
@@ -43,7 +43,7 @@ Agent 开发负责人定义任务所需能力、参数与结果语义、调用�
 | `takeoff`、`goto`、`hold`、`rtl`、`land` | 分别为同名服务 | [flight_atomic_action_server.py](../vehicle/adapters/ros2/flight_atomic_action_node.py) | 已接入 |
 | `capture_photo` | `capture_photo` | [capture_photo_server.py](../camera/adapters/ros2/capture_photo_node.py) | 已接入 |
 | `inspect_image` | `inspect_image` | [inspect_image_server.py](../perception/adapters/ros2/inspect_image_node.py) | 已接入 |
-| `resolve_poi` | `resolve_poi` | [map/entrypoints/resolve_poi_service.py](../map/entrypoints/resolve_poi_service.py) | 已接入，默认空目录 |
+| `resolve_poi` | `resolve_poi` | [map/entrypoints/resolve_poi_service.py](../map/entrypoints/resolve_poi_service.py) | 已接入，目录由操作者选择 |
 | `ask_for_information` | 待 U02c1 定义 | 未定 | 未实现 |
 
 业务参数不允许携带服务地址、Authority 或安全限制。新增工具须同步服务提供方、Registry、白名单及正式装配；仅更新这张映射表不能证明生产接入。
@@ -388,7 +388,7 @@ Agent 串联验证须证明实际消费本轮照片；完整任务验收还须�
 
 ## resolve_poi
 
-状态：2026-12-02 用户确认接口，地图模块与 Agent 分开。查询与 ROS 接线已实现；当前仅交付空目录的未命中路径，边界和实际入口验证范围见 [U02a2a](../plans/M7.md#u02a2a-地图查询最小接线2026-12-02)。真实建筑命中及完整 U02a2 验收尚未完成。
+状态：地图模块与 Agent 分开，接口未变。默认空目录及显式校园目录已接入；真实目录服务命中与正式有人入口的替身范围见 [U02a2b](../plans/M7.md#u02a2b-校园真实目录接线2026-12-03)。真实模型自主选择查询及完整 U02a2 尚未验收。
 
 ### 功能定义
 
@@ -400,13 +400,13 @@ Agent 串联验证须证明实际消费本轮照片；完整任务验收还须�
 
 ### 数据范围
 
-首批面向已核对的 Baylands 场景，操作员在启动前提供一个小型、冻结的本地地点目录。目录支持的名称和地域有限；查询结果不代表完整 OSM 数据或任意地名解析能力。尚未取得 U01a1 建筑对应证据，不能现在填入真实建筑条目。
+操作员在启动前选择小型、冻结的本地目录。当前目录及各自来源以[地点目录说明](../map/config/README.md)为准；只纳入已取得来源和同一建筑对应证据的条目。名称和地域有限，不代表完整 OSM 数据或任意地名解析能力。
 
 ### 名称匹配规则
 
 运行时只查询本地目录；名称来自原始 OSM 名称标签，别名须有原始标签或人工核对依据。目录制作不允许从模型输出补造地点，也不得为测试的特定指令写固定成功分支。查询对输入及目录名称执行 Unicode NFKC、首尾去空白、连续空白合并和 `casefold` 后作全名相等匹配；不做模糊搜索、翻译或子串匹配。不同 OSM 标识命中同一名称时全部返回，不取第一项。
 
-已接入调用链（安装入口及默认空目录）：
+已接入调用链（安装入口，默认空目录或显式选择的目录）：
 
 ```text
 [正式启动入口] --操作员配置的目录路径--> [ResolvePoiServer]
@@ -423,11 +423,11 @@ Agent 串联验证须证明实际消费本轮照片；完整任务验收还须�
 
 ### 数据来源与许可
 
-非空目录采用 OSM 原始对象的小范围冻结摘录，并保存下载 URL、获取时间 UTC、原始文件 SHA-256、OSM 对象类型/ID/版本及原始名称、坐标标签。具体摘录范围、对象及原始文件待 U01a1 确认后落地；当前只交付空目录。
+非空目录采用 OSM 原始对象的小范围冻结摘录，并保存下载 URL、获取时间 UTC、原始文件 SHA-256、OSM 对象类型/ID/版本及原始名称、坐标标签。校园摘录范围、对象、原文件哈希与代表点生成方法见[目录来源](../map/config/README.md#校园来源)。
 
-目录及其来源清单保存在 `map/config/places.json`，与仿真模型来源分开。顶层字段为 `schema_version=1`、`matching_version=1`、`bounds`、`sources`、`places`；同名 `.sha256` 文件保存目录原始字节的 SHA-256。`bounds` 使用 `south/north/west/east` 的 WGS84 度数；仅空目录允许 null。每个来源记录 `source_url`、`fetched_at`（UTC）、原始文件 `sha256`；地点记录通过 `source_index` 引用来源，保存公开候选字段及原始名称/别名数组 `names`，不保存派生的 `matched_names`。目录标识采用内容哈希，不复用任务 ID。
+目录及其来源清单保存在 `map/config/`，与仿真模型来源分开。顶层字段为 `schema_version=1`、`matching_version=1`、`bounds`、`sources`、`places`；同名 `.sha256` 文件保存目录原始字节的 SHA-256。`bounds` 使用 `south/north/west/east` 的 WGS84 度数；仅空目录允许 null。每个来源记录 `source_url`、`fetched_at`（UTC）、原始文件 `sha256`；地点记录通过 `source_index` 引用来源，保存公开候选字段及原始名称/别名数组 `names`，不保存派生的 `matched_names`。目录标识采用内容哈希，不复用任务 ID。
 
-本轮默认交付明确标注的空目录，`bounds=null`、`sources=[]`、`places=[]`；它只支持真实未命中路径，不代表已提供任何建筑。非空目录仍须 U01a1 来源与对应证据；仿真模型的 CC-BY-4.0 不替代 OSM 数据许可。
+默认 `places.json` 保持空目录，`bounds=null`、`sources=[]`、`places=[]`；校园服务须显式选择非空目录，不替换原场景默认值。非空条目的证据由 U01a1 核对，仿真模型许可不替代 OSM 数据许可。
 
 OSM 数据须保留 `© OpenStreetMap contributors`、[版权说明](https://www.openstreetmap.org/copyright)及 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)链接；分发目录须按适用许可处理。终端查询结果和后续 UI 展示均保留署名及许可链接。场景核对资料另记来源，不把仿真网格当作 OSM 实测。
 
@@ -458,7 +458,7 @@ OSM 数据须保留 `© OpenStreetMap contributors`、[版权说明](https://www
 | `osm_version`, `source_url` | integer, string | 原始对象版本及可追溯的对象 URL |
 | `latitude_deg`, `longitude_deg` | number | WGS84 有限数；纬度 [-90,90]、经度 [-180,180]，分别命名，不用无标签二元数组 |
 | `position_basis` | string | `osm_node` 或 `osm_geometry_representative_point`；后一种须在目录来源中记录生成方法 |
-| `building_height_m`, `roof_geometry` | null | 首版没有核实值，一律 null；不按楼层猜楼高，不把代表点或外包框当楼顶轮廓 |
+| `building_height_m`, `roof_geometry` | null | 本版不提供这两项，一律 null；不按楼层猜楼高，不把代表点或外包框当楼顶轮廓 |
 
 way/relation 的代表点须由可追溯的原始几何生成并人工核对，不能拿任意节点冒充中心。它只用于地图地点标记，不保证位于屋顶或可安全接近。查询层不返回 NED、Home 相对高度或飞行授权；后续坐标转换仍需实际 PX4 参考和 Safety 检查，详细屋顶信息由 U03a1 另行评审。
 
@@ -493,7 +493,7 @@ way/relation 的代表点须由可追溯的原始几何生成并人工核对，�
 
 ### 风险
 
-本地目录可能漏收地点，故 `NOT_FOUND` 仅指当前目录；严格名称匹配不保证中文译名可用。数据许可不证明地图与仿真几何对齐。U01a1 来源、标识、坐标及对齐误差尚缺，U02a2 在补齐并完成本草案评审前不得宣称具备真实建筑查询能力。
+本地目录可能漏收地点，故 `NOT_FOUND` 仅指当前目录；严格名称匹配不保证中文译名可用。数据许可不证明地图与仿真几何对齐。校园目录仅覆盖已核对的单栋建筑，其他条目须另行核对来源、标识及配准；真实模型选工具、地图标记及完整任务仍按 M7 后续批次验收。
 
 ## ask_for_information
 

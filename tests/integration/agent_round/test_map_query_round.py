@@ -16,18 +16,24 @@ from agent.entrypoints.ros_agent_srv import main
 from behavior_executor.adapters.ros2.sequence_executor_node import SequenceExecutor
 
 
-@pytest.mark.parametrize('test_input_model', ['stub'])
-def test_temp_empty_catalog_through_agent(tmp_path: Path, test_input_model: str) -> None:
-    '''正式空目录未命中后保存原始响应，不调用后续拍照；不执行 PX4。'''
+@pytest.mark.parametrize(('test_input_query', 'test_input_catalog', 'expected_output_status'), [
+    ('test_temp_unconfigured_building', None, 'NOT_FOUND'),
+    ('University Hall (UNIV)', 'map/config/purdue_places.json', 'UNIQUE'),
+    ('test_temp_unknown_building', 'map/config/purdue_places.json', 'NOT_FOUND'),
+])
+def test_temp_catalog_through_agent(tmp_path: Path, test_input_query: str,
+                                     test_input_catalog: str | None,
+                                     expected_output_status: str) -> None:
+    '''真实目录结果经过正式有人入口与执行器落盘；观察及模型为替身，不执行 PX4。'''
     rclpy.init(args=['--ros-args', '-p', f'behavior_result_dir:={tmp_path / "behavior_results"}'])
     sequence = SequenceExecutor(action_timeout_s=2.0)
     test_temp_services = rclpy.create_node('test_temp_map_context')
     test_temp_prompts: list[str] = []
     test_temp_capture_calls: list[str] = []
-    test_input_behavior = '```json\n' + '\n'.join(json.dumps(value) for value in [
-        {'name': 'resolve_poi', 'input': '{"query":"test_temp_unconfigured_building"}'},
-        {'name': 'capture_photo', 'input': '{}'},
-    ]) + '\n```'
+    test_input_actions = [{'name': 'resolve_poi', 'input': json.dumps({'query': test_input_query})}]
+    if expected_output_status == 'NOT_FOUND':
+        test_input_actions.append({'name': 'capture_photo', 'input': '{}'})
+    test_input_behavior = '```json\n' + '\n'.join(json.dumps(value) for value in test_input_actions) + '\n```'
 
     def test_temp_observation(request: Observation.Request,
                               response: Observation.Response) -> Observation.Response:
@@ -58,9 +64,13 @@ def test_temp_empty_catalog_through_agent(tmp_path: Path, test_input_model: str)
     test_temp_thread = Thread(target=executor.spin, daemon=True)
     test_temp_thread.start()
     test_temp_log = (tmp_path / 'test_temp_map.log').open('w')
-    test_temp_process = subprocess.Popen([
+    test_temp_command = [
         str(Path(get_package_prefix('autonomous_flight_agent')) / 'lib/autonomous_flight_agent/resolve_poi_server'),
-    ], stdout=test_temp_log, stderr=subprocess.STDOUT, start_new_session=True)
+    ]
+    if test_input_catalog is not None:
+        test_temp_command.extend(['--catalog', str(Path(__file__).resolve().parents[3] / test_input_catalog)])
+    test_temp_process = subprocess.Popen(test_temp_command, stdout=test_temp_log,
+                                         stderr=subprocess.STDOUT, start_new_session=True)
     test_temp_input_cnt = 0
 
     def test_temp_read_input(prompt: str) -> str:
@@ -68,7 +78,7 @@ def test_temp_empty_catalog_through_agent(tmp_path: Path, test_input_model: str)
         nonlocal test_temp_input_cnt
         test_temp_input_cnt += 1
         if test_temp_input_cnt == 1:
-            return '查询 test_temp_unconfigured_building 的地点信息，不飞行。'
+            return f'查询 {test_input_query} 的地点信息，不飞行。'
         raise EOFError
 
     try:
@@ -77,16 +87,24 @@ def test_temp_empty_catalog_through_agent(tmp_path: Path, test_input_model: str)
         assert test_temp_process.poll() is None
         assert len(test_temp_prompts) == 1 and 'resolve_poi:' in test_temp_prompts[0]
         assert 'resolve_poi output fields: source (resolve_poi_server)' in test_temp_prompts[0]
-        assert 'test_temp_unconfigured_building' in test_temp_prompts[0]
+        assert test_input_query in test_temp_prompts[0]
         assert test_temp_capture_calls == []
         test_temp_reports = list((tmp_path / 'behavior_results').glob('*.json'))
         assert len(test_temp_reports) == 1
         result = json.loads(test_temp_reports[0].read_text())
-        assert not result['success'] and len(result['steps']) == 1
+        expected_output_success = expected_output_status == 'UNIQUE'
+        assert result['success'] == expected_output_success and len(result['steps']) == 1
         output = json.loads(result['steps'][0]['output'])
-        assert output['status'] == 'NOT_FOUND' and output['error_code'] is None
-        assert output['candidates'] == [] and output['candidate_cnt'] == 0
-        assert result['steps'][0]['name'] == 'resolve_poi' and not result['steps'][0]['success']
+        assert output['status'] == expected_output_status and output['error_code'] is None
+        assert output['candidate_cnt'] == int(expected_output_success)
+        if expected_output_success:
+            assert output['candidates'][0]['place_id'] == 'osm:way:158307901'
+            assert output['candidates'][0]['latitude_deg'] == 40.425270258333335
+            assert output['candidates'][0]['longitude_deg'] == -86.91519288333332
+        else:
+            assert output['candidates'] == []
+        assert result['steps'][0]['name'] == 'resolve_poi'
+        assert result['steps'][0]['success'] == expected_output_success
     finally:
         if test_temp_process.poll() is None:
             os.killpg(test_temp_process.pid, signal.SIGTERM)
