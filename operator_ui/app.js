@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id);
 let selected = '', data = null, session = {}, polling = false;
 let mapToken = null, mapTaskText = null;
 const originalTask = '补拍桥塔一处高处横撑：交付能定位构件的全景、能看清指定表面的近景，以及对应的照片记录，然后返航。';
-const names = {takeoff:'起飞', goto:'飞往目标', capture_photo:'拍摄新照片', inspect_image:'图像检测', rtl:'返航', land:'降落', hold:'悬停'};
+const names = {takeoff:'起飞', goto:'飞往目标', resolve_poi:'查询地点', capture_photo:'拍摄新照片', inspect_image:'图像检测', rtl:'返航', land:'降落', hold:'悬停'};
 const mediaUrl = path => '/media?path=' + encodeURIComponent(path);
 const element = (tag, cls, text) => { const node = document.createElement(tag); node.className = cls || ''; if (text !== undefined) node.textContent = text; return node; };
 async function api(path, body) {
@@ -30,9 +30,16 @@ async function listRuns() {
   for(const run of runs){ const b=element('button','run'+(run.id===selected?' current':'')); b.append(element('strong','',title(run.id)),element('small','',run.id)); b.onclick=()=>select(run.id); $('runs').append(b); }
   return runs;
 }
-async function select(id) { selected=id; await load(); await listRuns(); connection(); }
+async function select(id) { selected=id;data=null;showQueryMap();await load(); await listRuns(); connection(); }
+function showQueryMap() {
+  const step=data?.report?.steps?.findLast(item=>item.name==='resolve_poi')||null;
+  $('geographicMap').contentWindow.postMessage({type:'query-map-result',run_id:selected,step},location.origin);
+}
 async function load() {
-  if(!selected)return; data=await api('/api/run?id='+encodeURIComponent(selected));
+  if(!selected)return;
+  const requested=selected,snapshot=await api('/api/run?id='+encodeURIComponent(requested));
+  if(requested!==selected)return;
+  data=snapshot;
   $('runTitle').textContent=title(selected); $('runSubtitle').textContent=liveSelected()?'任务原文接入既有 ros_agent_srv；状态时效与动作结果独立显示。':selected;
   $('human').textContent=data.human||'尚未提交任务。'; $('inputKind').textContent='本轮实际提交';
   const correction=data.correction?.original_instruction_was_submitted===false;
@@ -64,7 +71,7 @@ async function load() {
   $('report').textContent=goal===false?'原任务未完成。动作服务成功不等于任务成功；人工恢复与 Agent 任务分别记录。':behavior===true?'动作执行报告已返回。请结合目标照片与独立状态证据判断任务是否完成。':'模型结果、执行记录和状态将随本轮更新。';
   const inspection=data.report?.steps?.findLast(step=>step.name==='inspect_image'&&step.success);
   if(inspection){try{const output=JSON.parse(inspection.output);$('report').textContent+=` 检测工具返回 ${output.detection_cnt} 个人物候选框，对应照片 ${output.photo_id}。`;}catch(error){/* 保留原始报告供核对。 */}}
-  renderTime();
+  renderTime();showQueryMap();
 }
 function renderTime(){
   if(!data)return;
@@ -90,6 +97,7 @@ function renderTime(){
   if(!data.actions.length)$('actions').append(element('p','empty-note','等待真实模型输出。'));
 }
 $('video').addEventListener('timeupdate',renderTime);
+$('geographicMap').addEventListener('load',showQueryMap);
 $('connect').onclick=async()=>{try{session=await api('/api/connect',{});await select(session.run_id);notify('已启动现有真实入口，等待观察服务与输入就绪。');}catch(e){notify(e.message);}};
 $('liveMode').onclick=async()=>{if(session.run_id)await select(session.run_id);else notify('服务器未配置实时环境，请以 --live-dir 启动。');};
 $('composer').onsubmit=async event=>{event.preventDefault();const text=$('task').value;if(!text.trim())return;

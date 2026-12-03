@@ -48,9 +48,10 @@ def run_path(run_id: str) -> Path:
 
 
 def list_runs(live_dir: Path | None = None) -> list[dict]:
-    '''列出已有任务记录，包含 Baylands 的演示与正式会话目录。'''
+    '''列出已有任务记录，包含 Baylands 会话和校园查询验收记录。'''
     patterns = ('*/agent.jsonl', 'operator_ui/*/agent.jsonl',
-                'baylands/*/agent.jsonl', 'baylands/sessions/*/agent.jsonl')
+                'baylands/*/agent.jsonl', 'baylands/sessions/*/agent.jsonl',
+                'purdue/*/test_temp_pytest/*/agent.jsonl')
     paths = {path.parent for pattern in patterns for path in ARTIFACTS.glob(pattern)}
     if live_dir is not None:
         paths.add(live_dir)
@@ -69,6 +70,8 @@ def snapshot(run_id: str) -> dict:
                  and datetime.fromisoformat(r['recorded_at']).timestamp() >= round_start]
     llm = responses[-1] if responses else {}
     human = submissions[-1]['text'] if submissions else ((path / 'test_temp_human.txt').read_text() if (path / 'test_temp_human.txt').exists() else '')
+    if not human:
+        human = llm.get('prompt', '').partition('\nHumanInput: ')[2]
     actions = []
     for line in llm.get('response', '').splitlines():
         if line.strip().startswith('{'):

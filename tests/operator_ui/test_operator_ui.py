@@ -105,15 +105,30 @@ def test_temp_new_input_does_not_reuse_previous_round(tmp_path: Path, monkeypatc
     assert test_temp_snapshot['result'] == {}
 
 
-def test_temp_baylands_history_listed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    '''防止仿真关闭后，已完成的 Baylands 记录从只读列表消失。'''
-    test_input_ids = ('older', 'baylands/visible_demo', 'baylands/sessions/session_01')
+def test_temp_history_listed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    '''防止仿真关闭后，Baylands 会话和校园查询记录从只读列表消失。'''
+    test_input_ids = ('older', 'baylands/visible_demo', 'baylands/sessions/session_01',
+                      'purdue/query_live_02/test_temp_pytest/test_temp_round')
     for test_input_id in test_input_ids:
         test_temp_dir = tmp_path / test_input_id
         test_temp_dir.mkdir(parents=True)
         (test_temp_dir / 'agent.jsonl').write_text('')
     monkeypatch.setattr(server, 'ARTIFACTS', tmp_path)
     assert {run['id'] for run in server.list_runs()} == set(test_input_ids)
+
+
+def test_temp_terminal_human_input_from_actual_prompt(tmp_path: Path,
+                                                      monkeypatch: pytest.MonkeyPatch) -> None:
+    '''终端查询缺少 UI 输入文件时，从原始 prompt 保留实际输入而非显示未提交。'''
+    test_temp_run = tmp_path / 'query'
+    test_temp_run.mkdir()
+    test_input_human = '查询 test_temp_building\n不要飞行。'
+    (test_temp_run / 'agent.jsonl').write_text(json.dumps({
+        'type': 'llm_response', 'recorded_at': '2026-01-01T00:00:00+00:00',
+        'prompt': 'Observation: substitute\nHumanInput: ' + test_input_human,
+        'response': ''}) + '\n')
+    monkeypatch.setattr(server, 'ARTIFACTS', tmp_path)
+    assert server.snapshot('query')['human'] == test_input_human
 
 
 def test_temp_completed_baylands_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
