@@ -88,3 +88,19 @@ ros2 service call /resolve_poi rosllm_srvs/srv/AtomicAction \
 当前只收录该 OSM 原名，返回唯一候选的 WGS84 代表点；简称 `University Hall` 和中文译名尚未收录。其他名称返回当前目录未找到，不自动联网。此服务不启动飞机，也不把代表点转换成飞行目标。
 
 默认不传 `--catalog` 时仍加载空目录；校园完整任务启动器和地图自动标记尚未接入，单独启动服务后不要再启动第二个同名服务。验证范围见 [U02a2b](../../plans/M7.md#u02a2b-校园真实目录接线2026-12-03)。
+
+## 真实模型查询验收
+
+在仓库根目录显式运行一次真实 API 验收；沿用 `.env` 原累计预算，失败后保留证据，勿批量重复运行。无需启动仿真或其他同名 ROS 服务。
+
+```bash
+set -a
+source .env
+set +a
+mkdir -p artifacts/purdue/query_live_manual_01
+ROS_DOMAIN_ID=97 FLIGHT_M7_LIVE_API=1 bash scripts/test_workspace.sh -q -o addopts= \
+  tests/integration/agent_round/test_map_query_live.py \
+  --basetemp="$PWD/artifacts/purdue/query_live_manual_01/test_temp_pytest"
+```
+
+每次人工复验改用新的证据目录，避免 pytest 清除旧材料。默认不设置 `FLIGHT_M7_LIVE_API` 时该用例跳过；显式 live 参数保留原账本，不用离线零消费账本代替。当前首次调用结果与待复验项见[真实模型结果](../../plans/purdue.md#首次真实模型查询结果2026-12-03基线-b39679c)。

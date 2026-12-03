@@ -14,6 +14,7 @@ from rosllm_srvs.srv import LLM, AtomicAction, Observation
 
 from agent.entrypoints.ros_agent_srv import main
 from behavior_executor.adapters.ros2.sequence_executor_node import SequenceExecutor
+from behavior_executor.components.registry import get_atomic_action_spec
 
 
 @pytest.mark.parametrize(('test_input_query', 'test_input_catalog', 'expected_output_status'), [
@@ -86,6 +87,7 @@ def test_temp_catalog_through_agent(tmp_path: Path, test_input_query: str,
         main(input_reader=test_temp_read_input, trace_path=tmp_path / 'agent.jsonl')
         assert test_temp_process.poll() is None
         assert len(test_temp_prompts) == 1 and 'resolve_poi:' in test_temp_prompts[0]
+        assert get_atomic_action_spec('resolve_poi').description in test_temp_prompts[0]
         assert 'resolve_poi output fields: source (resolve_poi_server)' in test_temp_prompts[0]
         assert test_input_query in test_temp_prompts[0]
         assert test_temp_capture_calls == []
