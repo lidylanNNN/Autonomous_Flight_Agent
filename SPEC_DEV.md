@@ -125,6 +125,8 @@ tests/                 unit、contract、ros、integration、sitl、operator_ui
 
 现有主链采用 ROS-LLM 的一个环境步：`ros_agent_srv.main()` 先调用 `RosEnv.get_obs()`，等待人工输入，调用 `RosAgent.get_action(human, obs, previous_turn=previous_turn)` 并提取行为，再调用 `RosEnv.step(action)`；`step()` 调用 Behavior Executor 执行行为并再次获取观察。下一轮仍由 `main()` 等待人输入。`RosEnv` 不调用 `RosAgent`，LLM 不在每个原子动作后自动重规划，执行器或 Runtime 也不建立另一套任务循环。M7 计划在既有主入口增加基于真实结果和用户回答的续轮；这是待实现扩展，不作为当前能力或上游原生功能。该现有拓扑已按 [M5](plans/M5.md#4c-收口审查)验证，下面的视觉/位置服务示例仍是目标链路。
 
+M7 结果驱动续轮的拟议控制边界见[Agent 轮次控制契约](contracts/agent_decision.md)（U02b2 已确认，待实现）；当前运行仍为人工逐轮模式。
+
 ### 人工轮间反馈
 
 现有有人入口只保留本进程最近一次非空人工输入对应的反馈，不恢复跨进程历史。首次 prompt 无历史段；后续人工输入触发决策时，追加 `PreviousTurnResult`，包含前轮 `human_input`、可用时的 `requested_behavior`、经过既有校验的 `execution_result` 及 `error_code`。原始工具 output 字符串完整保留；既有 prompt 预算上限继续生效，不静默截断结果。
