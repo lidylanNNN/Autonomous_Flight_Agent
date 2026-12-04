@@ -249,7 +249,7 @@ V1 不建立任务 ID 或任务会话。飞行动作服务以 `--safety-json` �
 ## 10. 待确认事项
 
 1. V1 固定授权假设以第 5 节为准，可信 Authority 仍属 V2；受控 SITL 证据不能作为可信授权实现。
-2. 序列上限沿用现有执行器和 [M5 约束](plans/M5.md#约束)。失败后自动 Hold 已按用户决定删除，后续必要性见 [V2-3](plans/V2-optimizations.md#v2-3失败后是否需要额外-hold)；其他在途处置条件仍归 M7-S。飞行动作功能与业务输入输出见[工具契约](contracts/tools_contract.md#飞行动作)，ROS 通信字段见[服务契约](contracts/rosllm_services.md)。
+2. 序列上限沿用现有执行器和 [M5 约束](plans/M5.md#约束)。任务失败后的额外处置（含自动 Hold、返航或降落）按用户决定留到 [V2-3](plans/V2-optimizations.md#v2-3失败后是否需要额外-hold)，不作为 M7 楼顶任务的前置条件；其他在途处置条件仍归 M7-S。飞行动作功能与业务输入输出见[工具契约](contracts/tools_contract.md#飞行动作)，ROS 通信字段见[服务契约](contracts/rosllm_services.md)。
 3. M7-S 的工作量与时间表仍待细分；M5 留存的观察滞后、状态过期拒绝及暂缓解析边界见[收口审查](plans/M5.md#4c-收口审查)。上游 ROS 1 运行时对照仍未完成，源码核对不等于运行验证。
 
 这些是待决策或待实现项，不得在进度表中提前标为完成。
