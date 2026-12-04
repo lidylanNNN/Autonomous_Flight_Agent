@@ -11,7 +11,7 @@ from agent.workflows.human_session import run_session
 
 @pytest.mark.parametrize(('test_input_case', 'expected_output_calls', 'expected_output_status'), [
     ('finish', 0, 'MODEL_FINISHED'), ('fail', 0, 'MODEL_FAILED'),
-    ('wait', 0, 'WAIT_NOT_SUPPORTED'), ('reject', 0, 'USER_REJECTED'),
+    ('wait', 0, 'USER_CANCELLED'), ('reject', 0, 'USER_REJECTED'),
     ('eof', 0, 'SESSION_STOPPED'), ('loop', 4, 'DECISION_LIMIT_REACHED'),
     ('tool_failure', 1, 'GOAL_FAILED'), ('invalid_report', 1, 'GOAL_FAILED'),
     ('step_error', 1, 'GOAL_FAILED'), ('observation_failure', 0, 'GOAL_FAILED'),
@@ -40,7 +40,8 @@ def test_temp_goal_control(test_input_case: str, expected_output_calls: int,
             raise OSError('test_temp_record_failed')
         test_temp_events.append(json.loads(json.dumps(event)))
 
-    def test_temp_decide(human: str, observation: object, previous_turn: dict | None) -> SimpleNamespace:
+    def test_temp_decide(human: str, observation: object, previous_turn: dict | None,
+                         clarifications: list | None = None) -> SimpleNamespace:
         '''固定控制结果；不模拟真实模型推理。'''
         assert human == 'test_temp_goal'
         test_temp_contexts.append(previous_turn)
@@ -64,6 +65,8 @@ def test_temp_goal_control(test_input_case: str, expected_output_calls: int,
                 raise EOFError
             test_temp_answered = True
             return 'test_temp_goal'
+        if prompt.startswith('回答 '):
+            return '取消 '+prompt.split()[1]
         assert test_temp_env.step.call_count == sum(e['status'] == 'EXECUTION_RETURNED' for e in test_temp_events)
         if test_input_case == 'eof':
             raise EOFError

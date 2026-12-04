@@ -29,6 +29,7 @@ def _run_goal(human: str, obs: Any, env: Any, agent: Any,
     '''保留同一目标，整组执行成功后传回原始结果；拒绝或异常就结束该目标。'''
     goal_id, task_id = uuid4().hex, None
     decision_cnt, previous_turn = 0, None
+    clarifications: list[dict[str, str]] = []
 
     def event(status: str, **details: Any) -> None:
         '''记录当前目标和轮次；写失败时不能继续派发。'''
@@ -43,16 +44,39 @@ def _run_goal(human: str, obs: Any, env: Any, agent: Any,
                 raise RuntimeError('OBSERVATION_UNAVAILABLE')
             decision_cnt += 1
             task_id = None
-            result = agent.get_action(human, obs, previous_turn=previous_turn)
+            result = agent.get_action(human, obs, previous_turn=previous_turn, clarifications=clarifications)
             if not result.success:
                 raise RuntimeError(f'DECISION_FAILED: {result.info}')
             decision = agent.extract_decision(result)
             event('DECISION_RECEIVED', control=decision.control, message=decision.message,
                   actions=decision.actions)
             logger.info(decision.message)
+            if decision.control == 'WAIT_USER':
+                if decision_cnt == max_decisions:
+                    event('DECISION_LIMIT_REACHED')
+                    return
+                question_id = uuid4().hex
+                event('WAITING_FOR_ANSWER', question_id=question_id, question=decision.message)
+                logger.info(f'模型提问：{decision.message}')
+                while is_running():
+                    reply = read_input(f'回答 {question_id} <内容> / 取消 {question_id}> ')
+                    if reply.strip() == f'取消 {question_id}':
+                        event('USER_CANCELLED', question_id=question_id)
+                        return
+                    prefix = f'回答 {question_id} '
+                    if reply.startswith(prefix) and reply[len(prefix):].strip():
+                        clarifications.append({'question_id': question_id, 'question': decision.message,
+                                               'answer': reply[len(prefix):]})
+                        event('ANSWER_RECEIVED', **clarifications[-1])
+                        break
+                    logger.warning('未收到有效回答：请使用当前问题编号回答或取消。')
+                if not is_running():
+                    event('SESSION_STOPPED')
+                    return
+                obs = env.get_obs()
+                continue
             if decision.control != 'CONTINUE':
-                event({'FINISH': 'MODEL_FINISHED', 'FAIL': 'MODEL_FAILED',
-                       'WAIT_USER': 'WAIT_NOT_SUPPORTED'}[decision.control], verification='INCONCLUSIVE')
+                event({'FINISH': 'MODEL_FINISHED', 'FAIL': 'MODEL_FAILED'}[decision.control], verification='INCONCLUSIVE')
                 return
             if any(action['name'] not in ENABLED_ACTIONS for action in decision.actions):
                 raise RuntimeError('ACTION_NOT_ENABLED_FOR_RESULT_LOOP')

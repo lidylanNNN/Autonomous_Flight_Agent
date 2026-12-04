@@ -2,14 +2,20 @@
 import json
 import os
 import sys
+from uuid import uuid4
 
 from agent.entrypoints.ros_agent_srv import main
 
 
 def read_human(prompt: str) -> str:
-    '''在独立管道报告等待状态，完整读取含换行的用户输入。'''
+    '''发送程序提示对应的等待位置和一次性凭据，完整读取 JSON 编码原文。'''
     print(prompt, flush=True)
-    os.write(int(os.environ['AFA_UI_READY_FD']), b'R')
+    parts = prompt.split()
+    kind = {'目标>': 'goal', '回答': 'answer', '确认': 'confirm'}.get(parts[0])
+    if kind is None:
+        raise ValueError('未知的主循环输入提示，请核对安装版本')
+    waiting = {'kind': kind, 'id': None if kind == 'goal' else parts[1], 'token': uuid4().hex}
+    os.write(int(os.environ['AFA_UI_READY_FD']), (json.dumps(waiting)+'\n').encode())
     line = sys.stdin.readline()
     if not line:
         raise EOFError

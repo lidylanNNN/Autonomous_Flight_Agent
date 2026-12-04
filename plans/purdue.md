@@ -408,3 +408,133 @@ ROS_DOMAIN_ID=99 ROS_LOG_DIR="$PWD/artifacts/purdue/decision_loop_final_01/ros_l
 首次 ROS 命令因 basetemp 父目录不存在导致 37 个 setup error，未执行测试主体，记录于 decision_loop_01。建立目录后 32 项原回归通过，5 项地图用例因测试把注册描述误写成“严格匹配”而失败；decision_loop_03 单独复现并确认，改为核对真实 Registry 描述后通过。原失败日志均保留，没有改工具描述或目录。静态检查还发现 U02b1 留下的 dict 返回标注及裸 return 问题，按实际返回值补齐类型后通过。
 
 没有付费模型请求、Gazebo/PX4、飞行或 HOG 改动。真实模型是否会根据新格式正确结束、网页能否完成每轮确认、等待补充信息和飞行处置仍未验收。下一次有对应付费授权时可先验证真实模型的“查询、确认、读真实结果、结束”；等待交互设计仍按 U02c1 推进。案例沿用面试 Q21，不把替身接线结果写成用户独立完成或完整校园任务成功。
+
+## U02b3 真实模型验收范围（基线 fae9602）
+
+用户已要求开始真实模型验收。本轮最多两次实际 API 请求，沿用原累计账本；不自动重试，不修改生产 prompt、模型回复、目录或匹配规则。四个独立安装进程运行，只有观察为明确替身。第一轮实际列表先交用户确认，确认后才通过正式 stdin 执行；第二次请求须带原始报告，并检查模型是否选择 FINISH。若第二次仍给出动作，同样等待用户确认，不能冒充成功结束。未启动飞机、拍照或检测服务。
+
+验收驱动及待确认快照写入独立 artifacts/purdue/decision_live_01。原始 prompt、回复、控制 Trace、报告、API usage 和账本前后值全部保留；等待用户时不追加 API 请求。没有新增生产接口，回滚只撤回验收记录，不清除实际消费。
+
+### 真实模型验收中断与安装修复
+
+decision_live_01 的 Agent 在模型调用前因未加入虚拟环境依赖路径而无法导入 pydantic，0 次 API、0 费用。补齐已有运行环境后，decision_live_02 加载了旧安装副本：实际发生一次查询并返回 UNIQUE，但没有进入确认环节，不能计为新协议验收通过。费用 0.00070520 元，账本累计 0.12371816 元、pending=0；原始回复、Trace 及错误分析保留，没有改写为成功。
+
+原因已确认：启动前的 stdin Python 从仓库工作目录导入到了源码，字节核对并没有检查实际 console script 使用的安装副本；本轮上次提交后安装包未重建。driver 等待新控制事件超时后回收了本轮进程，没有追加 API 请求。发出主动停止命令时进程已经自行结束。
+
+已执行 bash scripts/build_workspace.sh --packages-select autonomous_flight_agent。随后独立脚本从实际安装路径导入并核对 5 个生产模块的字节，实际 console script 的离线预检验证当前列表确认前零派发、拒绝后零派发；API 请求 0 次。[安装预检结果](../artifacts/purdue/install_preflight_01/test_temp_result.json)和[失败分析](../artifacts/purdue/decision_live_02/test_temp_failure_analysis.json)均保留。
+
+完整重验还需最多两次 API 请求，已就超出本轮最初“两次请求”承诺征求用户同意，未自动重试。decision_live_03 已准备，增加实际安装路径和字节强制检查，尚未启动。下一轮的实际查询列表仍须用户另外逐轮确认。
+
+用户随后明确同意额外最多两次 API 请求。decision_live_03 已启动，通过实际安装路径和文件字节检查；真实模型第一轮生成唯一 resolve_poi，参数仅含原名 University Hall (UNIV)。主循环已进入 AWAITING_CONFIRMATION，未产生 EXECUTION_REQUESTED 或执行报告，已将实际完整列表交用户确认；等待期间不追加模型请求。
+
+## U02b3 真实模型查询与结束验收结果
+
+基线 fae9602，证据目录 decision_live_03。安装包重建并通过无 API 预检后，按用户额外授权的最多两次请求重新验收；两次实际 API 调用均成功，完整链路通过。此结果只适用于这一次查询，不代表一般可靠性、补充信息交互或完整校园任务已完成。
+
+第一轮原始模型回复为 CONTINUE，只有 resolve_poi，input 完整保留 `{"query":"University Hall (UNIV)"}`。主循环进入 AWAITING_CONFIRMATION，快照证明当时仅一次模型调用、零执行请求、零结果文件。用户在会话中回复 OK 后，驱动才向正式 stdin 输入本轮任务编号的确认，实际地图返回 UNIQUE、1 个候选。
+
+原始报告完整进入第二轮 prompt，同一目标原文保持不变。真实模型返回 FINISH、actions=[]，没有新增查询、飞行或其他工具；回复中的地点 ID 和坐标与工具结果一致。控制 Trace 顺序为 GOAL_STARTED、DECISION_RECEIVED、AWAITING_CONFIRMATION、USER_CONFIRMED、EXECUTION_REQUESTED、EXECUTION_RETURNED、DECISION_RECEIVED、MODEL_FINISHED。
+
+[完整结果和 usage](../artifacts/purdue/decision_live_03/test_temp_result.json)、[原始控制 Trace](../artifacts/purdue/decision_live_03/agent.jsonl)、[第二轮模型原文](../artifacts/purdue/decision_live_03/response_2.txt)、[确认前快照](../artifacts/purdue/decision_live_03/test_temp_pending_evidence.json)及同目录的两轮 prompt、第一轮回复、用户确认凭据和四进程日志均保留。验收驱动先核对实际安装路径和 5 个生产模块字节；没有改生产 prompt、目录、原始回复或失败记录。
+
+成功轮两次请求费用分别为 0.00383800、0.00201744 元，共 **0.00585544 元**；原账本从 0.12371816 到 **0.12957360 元**，pending=0。包括前面的旧安装失败调用，本次验收工作总共 3 次 API、0.00656064 元；额外两次已在请求前取得用户明确同意，没有清零、换账本或自动重试。
+
+Agent 正常退出为 0，执行器退出为 0；模型和地图进程在清理 SIGTERM 时输出 rclpy ExternalShutdownException、返回 1，均已回收。这是收尾日志噪声，未另改服务退出逻辑，不将它报告为四进程全为 0。未启动 PX4/Gazebo、拍照、检测或飞行服务；HOG 未变。唯一替身是明确标注无实测数据的观察服务。
+
+用户随后授权 Coding Agent 自己运行正常测试时默认代确认，规则统一见[测试代确认](../contracts/agent_decision.md#测试时由-coding-agent-代确认)。本次 decision_live_03 的查询确认实际来自用户 OK，不将后续授权倒填成此前自动确认。面试案例 Q21/Q22 已同步真实验收状态，未编造用户独立排错经历。
+
+本批仅维护验收记录、确认授权及操作说明，未改业务代码或接口，也未提交。运行入口命令、实际依赖、源码哈希和过程记录均随证据目录保存；文档链接及 git diff --check 另行核对。下一步按 U02c1 定义缺失信息的提问、回答关联和恢复规则。
+
+## U02c 终端自主提问实施范围（用户已要求开始，基线 fae9602）
+
+唯一目标：模型发现缺信息后生成 WAIT_USER 问题，程序等待有效回答，再把回答连同原目标、当前状态和已有结果交回模型。用户已明确直接使用模型控制回复，不新增提问工具或服务；规则先补入[控制契约](../contracts/agent_decision.md)。之前的验收及测试代确认记录继续保留，不覆盖。
+
+复用已有主循环、RosAgent、prompt 及 Trace，不新建组件；主循环持有问题编号和当前目标问答列表。主要改动约 40 行接线，复用真实地图入口测试并补等待边界单测；没有执行器、ROS srv 或 Safety 接口变更。已有回归负责确认、序列及原始报告；新增检查负责回答到 prompt、等待零调用、旧编号/取消、计数不重置和报告保留。
+
+先做离线及 ROS 验证并重建实际安装包；再在原累计账本内做一轮最多三次真实模型请求，预期自主提问、根据测试回答查询、读取真实结果后结束。问题和模型动作均不预设，测试仅提供真实地点名称作为回答，正常列表由 Coding Agent 按用户授权代确认；付费失败不自动重试，不运行飞机、拍照或 HOG。回滚撤回本批 WAIT_USER 分支及新增问答输入，不回滚既有记录或实际费用。
+
+## U02c 自主提问与回答恢复结果
+
+本批沿用 fae9602 并保留此前未提交的真实验收记录。模型 WAIT_USER 的原问题由主循环直接展示；收到当前问题编号的有效回答后，重新观察，再将原目标、当前目标全部问答及最近执行报告交回模型。不新增工具、服务、固定问题或按目标关键词分支。具体定义统一见[控制契约](../contracts/agent_decision.md)。
+
+正式入口与独立地图集成复用原测试，新增“缺地点名称、回答后唯一命中”和“回答后未找到”两例。模型在这些用例为显式替身，查询参数从实际 prompt 中收到的 answer 构造；两种回答产生不同真实地图结果。边界单测检查空值和旧问题编号、重复提问共享决策次数、取消/EOF、回答写记录失败、回答后状态无效以及已有执行报告保留。
+
+离线/ROS 命令：
+
+```bash
+ROS_DOMAIN_ID=99 ROS_LOG_DIR="$PWD/artifacts/purdue/clarification_offline_01/ros_logs" bash scripts/test_workspace.sh -q -o addopts= tests/integration/agent_round tests/unit/test_question_session.py tests/unit/test_human_session_feedback.py tests/unit/test_agent_decision.py tests/unit/tracing/test_trace.py --basetemp="$PWD/artifacts/purdue/clarification_offline_01/test_temp_pytest"
+```
+
+结果 **140 passed, 3 skipped**，66.85 秒；跳过两个专用付费模型用例和干净安装用例。Ruff、agent/components 与 agent/workflows 共 8 个文件的 mypy 通过。随后按既有脚本重建 autonomous_flight_agent 安装包；真实模型驱动在任何 API 请求前核对实际安装路径及 6 个生产模块字节，核对值保存到证据目录。
+
+真实验收只输入“帮我查一下那个地方的位置信息，不起飞、不拍照。”，初始 prompt 没有测试回答或预设问题。第 1 次真实模型自主返回 WAIT_USER，并生成“请告诉我需要查询的地点全名（保留原语言和括号等写法），例如“XX大楼”或“XX公园”。”；没有调用工具。程序生成问题编号后，测试驱动才经正式 stdin 回答 University Hall (UNIV)。回答来自测试输入，不冒充现场用户答案。
+
+第 2 次真实模型读到了原始问题和回答，返回 CONTINUE，唯一动作是 resolve_poi，query 与回答相同。驱动按用户已授予的正常测试授权，以当前任务编号代确认，来源写入确认文件。实际执行器与独立地图返回 UNIQUE。第 3 次模型收到完整原始报告，返回 FINISH、actions=[]；原始目标未被回答替换，也未重放已完成动作。
+
+[真实结果与 usage](../artifacts/purdue/clarification_live_01/test_temp_result.json)、[原始模型问题](../artifacts/purdue/clarification_live_01/response_1.txt)、[实际问答及来源](../artifacts/purdue/clarification_live_01/test_temp_question_and_answer.json)、[正式 Trace](../artifacts/purdue/clarification_live_01/agent.jsonl)均保留。四个独立生产进程、真实 API、真实地图和执行器参与；观察为替身，回答和动作确认由测试驱动提供，未运行网页、飞机、拍照或 HOG。一次成功不能证明任意缺信息情形都能正确澄清。
+
+本轮严格 3 次 API、无重试，费用 **0.00689488 元**；沿用原账本，从 0.12957360 到 **0.13646848 元**，pending=0。Agent 和执行器退出 0；模型与地图在清理 SIGTERM 时退出 1 并输出既有 rclpy ExternalShutdownException，进程均已回收，没有另外修改清理逻辑。原始 API 回复、prompt、目录、旧失败和实际消费全部保留。
+
+已完成本批最小“模型自主提问、回答影响查询、读取结果后结束”验收。网页问答、空中等待、查询返回多候选/失败后的恢复及整个楼顶任务仍未完成；本批不改变执行器失败即停。面试 Q21 补充问答数据流证据，无新故障案例。改动及记录未提交。
+
+## U02c3 网页问答与动作确认实施范围（用户已要求开始）
+
+唯一目标：网页通过现有 AgentBridge 与正式主循环完成目标输入、模型提问、回答和每轮整组确认。前轮尚未提交的 Agent/验收记录保持原样。本批只接 UI 边界，不新增调度器、不改 ROS 接口、不调用新付费 API 或飞行。
+
+现有入口只发送就绪字节，无法区分当前等待的是目标、回答还是确认；snapshot 又以最后一次输入作为新目标，回答或确认会覆盖原始目标并清除既有结果。本批将就绪管道改为单行 JSON：kind、id、token；由输入适配器根据主循环生成的终端提示产生，不读取模型文字来判断能否输入。Bridge 结合已落盘的当前控制事件提供问题或完整动作列表。
+
+网页 POST /api/input 传 run_id、token、kind，回答另含当前 id 和 text，确认另含 id 和 choice(confirm/reject)，取消使用当前 answer 的 choice=cancel。Bridge 在同一锁内核对会话、等待类型、编号和一次性 token，构造既有终端命令并保留原文与转发记录；消费后拒绝重复和过期请求。普通目标含 kind=goal，不能在回答或确认阶段冒充新目标。
+
+网页显示模型原问题、原目标和完整列表；回答/取消与动作确认/拒绝使用独立按钮，历史回放不允许提交。snapshot 按原目标和任务编号关联报告，不能把上一轮成功挂到未执行的新列表。既有地图确认来源校验继续保留。
+
+验证复用 UI 路径/原文/忙碌/旧结果回归，新增 token、过期编号、重复提交、回答后目标保留和新列表不复用旧报告；另启动真实浏览器、真实 HTTP/Bridge/输入适配器/主循环/执行器及地图服务，模型回放此前保存的真实回复且明确标记替身，观察为替身。检查回答进入实际 prompt、确认前零派发、重复点击零重放及历史只读。代码预计约 200 行加必要测试，按接线与浏览器验证分步核对；回滚一起撤回 UI 管道及读取方，不回退前轮 Agent 功能。
+
+## U02c3 网页交互结果
+
+本批完成网页边界接线，保持此前尚未提交的 Agent 问答和真实模型记录。就绪管道现在发送程序等待位置的一行 JSON，Bridge 匹配已落盘的主循环问题/任务记录，再提供给页面；输入在同一锁内核对会话、类型、编号和一次性 token，成功消费后才转发成现有终端命令。完整规则只在[控制契约](../contracts/agent_decision.md#网页提交与终端等待位置对应)维护。没有新增任务调度器或修改 Agent/执行器循环。
+
+同时修正了原 snapshot 把每次输入都当新目标的问题：回答和确认不再覆盖原目标，报告按目标及实际任务编号关联，新的未执行列表不能沿用前一轮成功。历史 JSON Lines 只用于读取旧记录，不用于生产模型回复兼容。当前问题、问答历史、整组参数和确认按钮在实时会话展示；历史只读，页面刷新可恢复等待位置。
+
+UI 回归命令 `.venv/bin/pytest -q tests/operator_ui`，最终 **18 passed**；Ruff 及 app.js 的 node --check 通过。新增覆盖实际子进程 stdin/专用管道的原文保留、旧编号/类型/会话/token/重复提交拒绝，回答后目标保留、新列表不复用旧报告，以及旧异步状态和快照不覆盖新提交。首次 17 通过、1 失败为 DOM 替身只载入前半段 JS、漏载 refresh；补载实际函数后通过，原错误保存于 web_interaction_unit_01，不是浏览器生产代码故障。
+
+额外仅在入口替身测试中临时移除 id 比较，旧编号场景随即出现 DID NOT RAISE；恢复源码后 18 项再次通过。[故障检出记录](../artifacts/purdue/web_input_mutation_01/test_temp_result.json)及原始失败日志保留，没有实际工具、API 或飞行。
+
+实际 Chrome 接线及取消/拒绝验证先保存在 web_interaction_01、web_interaction_02；最终 web_interaction_04 使用运行前源码哈希覆盖全部场景及脚本延迟初始化检查。实际 HTTP、AgentBridge、JSON 输入适配器、已安装主循环/执行器和独立地图服务参与；模型服务回放此前 clarification_live_01 保存的原始真实回复，并明确标注 test_temp_replay，观察为替身，目标/回答/点击由浏览器自动化提供。没有新付费 API 请求，不把回放当作当前真实模型推理。
+
+[最终浏览器断言](../artifacts/purdue/web_interaction_04/test_temp_browser_result.json)、[链路与进程结果](../artifacts/purdue/web_interaction_04/test_temp_result.json)、[问题画面](../artifacts/purdue/web_interaction_04/question.png)、[整组确认画面](../artifacts/purdue/web_interaction_04/confirmation.png)及[查询完成画面](../artifacts/purdue/web_interaction_04/complete.png)均保留。三个目标共回放 6 次模型响应：首个完成问答、确认和真实查询；第二个取消问题；第三个拒绝整组动作。总共只执行一次查询并返回 UNIQUE，只有一个原始报告，没有取消/拒绝后的新增派发。
+
+浏览器还核对旧回答、跨会话确认、重复确认的 HTTP 409，切换历史后确认按钮不可用；重载页面保持同一待确认任务。原目标在回答后不变，原始报告进入第三次模型请求。截图经实际查看，完整参数可阅读；当前问题和待确认列表不重复显示。
+
+web_interaction_03 在连接就绪等待时超时，HTTP 没有 POST /api/connect，也未启动 Agent。失败时未采样点击瞬间的处理函数状态，不能断言唯一根因；静态页面初始按钮可点击已确认。本批改为初始禁用连接按钮，最终浏览器主动拦住 app.js 请求，核对脚本未加载时按钮禁用、点击不启动 Agent；放行脚本并等实际处理函数及入口配置就绪后再完成全部流程。旧失败及原因边界保留在 web_interaction_03。
+
+Agent 与执行器退出 0，地图清理时保留既有 rclpy 退出异常及返回 1，进程均已回收。没有 Gazebo/PX4、拍照、检测、飞行或新 API；HOG 未动。源码及截图证据绑定本地未提交工作树，基线 fae9602；前轮 Agent 及验收改动一并保留，未提交或推送。
+
+面试 Q21 补充网页输入与原目标/报告对应的问题，不增加没有实证的新案例。本批在查询和现有等待协议的网页接线范围完成；完整楼顶任务、飞行安全处置、屋顶/地面人物区分仍未完成。
+
+## 首轮暂不增加几何和相机输入（2026-12-04）
+
+用户明确要求先不提供额外楼顶几何、相机参数或预设观察点，再看实际效果。已同步 M7 U03a1 及首轮试跑依赖；本轮没有新增接口、业务代码、模型请求、仿真或飞行。不能把当前只允许地点查询的工具范围限制，误判为没有这些信息时模型不能规划；实际飞行效果待 U03a2/U03a3 的既有门槛满足后核对。没有新的排错事实，不新增面试案例。
+
+## 相机已有参数接入范围（2026-12-04，用户已要求可以提供就提供）
+
+用户补充决定：相机模块已有且能验证的参数应提供给 Agent；之前暂缓项中的楼顶几何和预设观察点继续暂缓。当前 CameraInfo 已随照片保存，但规划前不能直接读取。本批复用相机帧缓存和 Observation 服务类型，由 CapturePhotoServer 提供只读 get_camera_observation，RosAgent 在规划前读取并放进 prompt；不改地图、拍照/检测响应格式或 Safety/飞行动作范围。
+
+新增输入是相机原始标定和图像配对来源，缺少安装外参仍为 unknown。camera 和 Agent 的提供方/调用方属于本次用户明确授权的接线范围，一起修改，预计约 70 行生产代码加边界与正式主入口测试；不新建任务组件。现有拍照回归负责帧、保存及失败条件；新增覆盖元数据不拍照即可到模型、无相机不阻断既有规划、坏/旧参数不冒充有效、外参不伪造。
+
+验证先直接检查缓存边界，再通过正式 main、真实 CameraInfo 读取服务及 ROS 订阅验证输入到实际 prompt。相机消息、飞行观察和模型使用明确替身，不将其当作实测镜头标定；不新增 API 请求、仿真或飞行。收尾重建安装包，回滚一起撤回新相机观察服务、调用及 prompt 段，保留已有相机拍照接口。
+
+## 相机已有参数接入结果
+
+已在 CapturePhotoServer 增加只读 get_camera_observation，复用已有帧缓存、Clock 和 valid_frame；RosAgent 在有效飞行观察后读取，单独放入 CameraParameters。原始 CameraInfo 的尺寸、K/D/R/P、畸变模型、frame_id、时间戳及 ROI/binning 可在规划前获得。机体到相机安装外参为 null，光学坐标约定为 unverified；不提供楼顶几何或预设观察点，也不从标定推断楼顶覆盖。
+
+新增直接缓存边界检查覆盖有效配对、旧帧、时钟回退、坏内参。正式 main 测试通过实际 ROS 发布 Image/CameraInfo/Clock，经相机订阅、只读服务和 RosAgent 进入实际 LLM 请求；消息、飞行观察和模型是明确替身，不是实测镜头校准。没有飞机位置发布，参数仍可用；拍照流程被设为调用即失败，测试证实零调用且输出目录为空。
+
+验证命令：
+
+```bash
+ROS_DOMAIN_ID=99 ROS_LOG_DIR="$PWD/artifacts/purdue/camera_parameters_01/ros_logs" bash scripts/test_workspace.sh -q -o addopts= tests/integration/agent_round tests/ros/vehicle/test_capture_photo_server.py tests/unit/test_question_session.py tests/unit/test_human_session_feedback.py tests/unit/test_agent_decision.py --basetemp="$PWD/artifacts/purdue/camera_parameters_01/test_temp_pytest"
+```
+
+**150 passed, 3 skipped**，82.47 秒。既有无相机入口、拍照及检测故障回归保留通过；跳过专用付费模型及干净安装用例。Ruff 通过，mypy 对 camera/components、camera/workflows、agent/components、agent/workflows 共 13 个文件通过；首次 mypy 命令误用点号作为路径造成重复 __main__，改为目录路径后通过，没有改业务代码规避错误。
+
+[实际 prompt 的相机参数及结果](../artifacts/purdue/camera_parameters_01/test_temp_result.json)和[完整回归日志](../artifacts/purdue/camera_parameters_01/test_temp_pytest.log)保留。已重建 autonomous_flight_agent 并逐字节核对四个变动生产文件与安装副本一致。未改拍照/检测输出格式、地图或飞行允许范围，没有 API、仿真、飞行或 HOG 改动。前轮未提交改动保留，本批未提交。

@@ -18,6 +18,8 @@ class AgentBridge:
         self.root, self.run_dir = root, run_dir
         self.process: subprocess.Popen[str] | None = None
         self.ready = False
+        self.waiting: dict | None = None
+        self.input_error: str | None = None
         self.lock = Lock()
         self.log = None
 
@@ -26,7 +28,9 @@ class AgentBridge:
         with self.lock:
             active = self.process is not None and self.process.poll() is None
             return {'enabled': self.run_dir is not None, 'active': active,
-                    'ready': active and self.ready, 'run_id': str(self.run_dir.relative_to(self.root / 'artifacts')) if self.run_dir else None}
+                    'ready': active and self.ready,
+                    'waiting': self.waiting if active and self.ready else None, 'error': self.input_error,
+                    'run_id': str(self.run_dir.relative_to(self.root / 'artifacts')) if self.run_dir else None}
 
     def start(self) -> None:
         '''仅在明确配置的本轮环境目录中创建实际 Agent 主循环。'''
@@ -54,19 +58,36 @@ class AgentBridge:
                 os.close(write_fd)
             Thread(target=self._watch_ready, args=(read_fd,), daemon=True).start()
 
-    def send(self, text: str) -> None:
-        '''只在入口等待时写入 JSON 编码原文，拒绝忙碌与空白请求。'''
-        if not isinstance(text, str) or not text.strip() or len(text.encode('utf-8')) > 8000:
-            raise ValueError('请输入不超过 8000 字节的非空任务')
+    def send(self, request: dict) -> None:
+        '''核对会话和当前等待凭据后消费一次输入，旧回答或确认不得排队重放。'''
         with self.lock:
-            if self.process is None or self.process.poll() is not None or not self.ready:
-                raise ValueError('入口未就绪或正在执行，未发送任务')
+            if self.process is None or self.process.poll() is not None or not self.ready or self.waiting is None:
+                raise ValueError('入口未就绪或正在执行，未发送输入')
+            waiting = self.waiting
+            run_id = str(self.run_dir.relative_to(self.root / 'artifacts'))
+            if (request.get('run_id') != run_id or request.get('token') != waiting['token']
+                    or request.get('kind') != waiting['kind'] or request.get('id') != waiting['id']):
+                raise ValueError('等待位置已变化，请刷新后重新提交')
+            kind, text, choice = waiting['kind'], request.get('text', ''), request.get('choice')
+            if kind == 'confirm':
+                if choice not in {'confirm', 'reject'}:
+                    raise ValueError('请选择确认或拒绝本轮动作')
+                forwarded = f'{"确认" if choice == "confirm" else "拒绝"} {waiting["id"]}'
+            elif kind == 'answer' and choice == 'cancel':
+                forwarded = f'取消 {waiting["id"]}'
+            else:
+                if not isinstance(text, str) or not text.strip() or len(text.encode('utf-8')) > 8000:
+                    raise ValueError('请输入不超过 8000 字节的非空内容')
+                if choice is not None:
+                    raise ValueError('输入操作无效')
+                forwarded = f'回答 {waiting["id"]} {text}' if kind == 'answer' else text
             assert self.process.stdin is not None and self.run_dir is not None
-            self.ready = False
-            # 记录时间仅作输入来源，不改写或补充任务内容。
+            self.ready, self.waiting = False, None
             with (self.run_dir / 'human_inputs.jsonl').open('a') as stream:
-                stream.write(json.dumps({'recorded_at': datetime.now(UTC).isoformat(), 'text': text}, ensure_ascii=False) + '\n')
-            self.process.stdin.write(json.dumps(text, ensure_ascii=False) + '\n')
+                stream.write(json.dumps({'recorded_at': datetime.now(UTC).isoformat(),
+                    'kind': kind, 'text': text, 'choice': choice, 'id': waiting['id'],
+                    'token': waiting['token'], 'forwarded_text': forwarded}, ensure_ascii=False)+'\n')
+            self.process.stdin.write(json.dumps(forwarded, ensure_ascii=False)+'\n')
             self.process.stdin.flush()
 
     def close(self) -> None:
@@ -79,12 +100,34 @@ class AgentBridge:
             self.ready = False
 
     def _watch_ready(self, read_fd: int) -> None:
-        '''仅接受专用就绪管道消息，不从模型文本推断是否可发送。'''
+        '''只接受专用管道的完整等待通知，模型日志不能使输入就绪。'''
         try:
-            while os.read(read_fd, 1):
-                with self.lock:
-                    self.ready = True
+            with os.fdopen(read_fd) as stream:
+                for line in stream:
+                    waiting = json.loads(line)
+                    if (not isinstance(waiting, dict) or waiting.get('kind') not in {'goal', 'answer', 'confirm'}
+                            or not isinstance(waiting.get('token'), str) or not waiting['token']):
+                        raise ValueError('就绪通知无效')
+                    if waiting['kind'] != 'goal':
+                        events = []
+                        for raw in (self.run_dir / 'agent.jsonl').read_text().splitlines():
+                            try:
+                                row = json.loads(raw)
+                            except json.JSONDecodeError:
+                                continue
+                            if row.get('type') == 'agent_control':
+                                events.append(row['event'])
+                        event = events[-1]
+                        field, status = ('question_id', 'WAITING_FOR_ANSWER') if waiting['kind'] == 'answer' else ('task_id', 'AWAITING_CONFIRMATION')
+                        if event['status'] != status or event[field] != waiting.get('id'):
+                            raise ValueError('等待通知与主循环记录不一致')
+                        waiting.update(goal_id=event['goal_id'], human=event['human_input'],
+                                       message=event.get('question', event.get('message', '')),
+                                       actions=event.get('actions', []))
+                    with self.lock:
+                        self.waiting, self.ready = waiting, True
+        except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
+            self.input_error = f'输入通道不可用：{error}'
         finally:
-            os.close(read_fd)
             with self.lock:
-                self.ready = False
+                self.ready, self.waiting = False, None

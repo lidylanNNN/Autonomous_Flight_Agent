@@ -6,7 +6,7 @@
 
 | 服务类型 | 主链服务名或使用方式 | 作用 |
 |---|---|---|
-| `Observation` | `get_observation` | 获取统一文本观察 |
+| `Observation` | `get_observation`、`get_camera_observation` | 分别获取飞行状态和相机参数观察 |
 | `LLM` | `call_llm` | 提交 prompt，返回模型文本与调用信息 |
 | `ExecuteBehavior` | `execute_behavior` | 执行一个行为序列，返回逐项结果 |
 | `AtomicAction` | 具体服务名见工具契约的映射表 | 调用单个工具 |
@@ -26,6 +26,16 @@
 当前真实来源为 `px4_world_state_adapter`；观察节点从 WorldState 构造文本，Agent 不直接消费 PX4 Topic。成功响应不等于 Safety 批准，飞行动作仍须重新执行既有安全检查。
 
 本服务不传图像或工具历史，不创建 `rosllm_msgs/Observation[]`。来源读取异常时返回 `success=false`，不能用旧的成功文本补位；主链不会因观察失败而获得派发权限。
+
+### get_camera_observation：读取当前相机参数
+
+复用 Observation 类型，由 CapturePhotoServer 提供，RosAgent 在有效飞行观察后、构造模型请求前读取；不是原子动作，不加入可执行工具名单，不触发拍照、位置读取或文件保存。没有该服务、超时或参数不可用时，相机信息保持 unknown，不用默认标定或历史照片补位，也不改变原飞行观察的成功状态。
+
+success=true 的 observation 是 JSON：camera_info 为 /camera/camera_info 的原始 CameraInfo 字段（另带 source_topic），包括分辨率、K/D/R/P、畸变模型、时间戳、frame_id、binning 和 ROI；image_stamp_ns 为对应 Image 的时间戳；mounting_transform=null、frame_convention=unverified，明确未取得机体到相机外参，不能仅凭 frame_id 推断光轴朝向。
+
+只从现有帧缓存读取与图像时间、尺寸及 frame_id 一致且通过既有 valid_frame 检查的参数；沿用最近 0.5 秒的接收和仿真时间差、持续前进的时钟及回退锁定。它返回当前可用快照，不要求请求之后的新图像，不代替拍照的新鲜度条件。失败 observation 为空，message 为已有 CLOCK_UNAVAILABLE、CLOCK_RESET 或 FRAME_TIMEOUT。成功表示消息对应且数字有效，不保证物理标定准确、屋顶可见或检测有效。
+
+RosAgent 在 prompt 单独写 CameraParameters，包含 available、source、message 和可用时的 parameters。服务发现等待最多 0.1 秒、响应最多 1 秒；原始参数进入实际 LLM Trace，不新增动作或审批来源。字段定义以此处为准，地图的楼高和屋顶字段继续为 null。
 
 ## LLM
 

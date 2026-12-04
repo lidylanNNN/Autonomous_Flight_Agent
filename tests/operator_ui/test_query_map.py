@@ -66,7 +66,11 @@ let resolve;context.api=()=>new Promise(r=>resolve=r);
 vm.runInContext("selected='old';data=null",context);
 const pending=context.load();vm.runInContext("selected='new';data=null",context);
 resolve({id:'old'});
-pending.then(()=>assert.equal(vm.runInContext('data',context),null));
+pending.then(async()=>{
+ assert.equal(vm.runInContext('data',context),null);
+ const next=context.load();vm.runInContext('sessionVersion++',context);
+ resolve({id:'new'});await next;assert.equal(vm.runInContext('data',context),null);
+});
 '''
     subprocess.run(['node', '-e', test_temp_script], check=True, capture_output=True,
                    text=True, cwd=Path(__file__).resolve().parents[2])

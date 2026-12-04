@@ -51,7 +51,8 @@ def list_runs(live_dir: Path | None = None) -> list[dict]:
     '''列出已有任务记录，包含 Baylands 会话和校园查询验收记录。'''
     patterns = ('*/agent.jsonl', 'operator_ui/*/agent.jsonl',
                 'baylands/*/agent.jsonl', 'baylands/sessions/*/agent.jsonl',
-                'purdue/*/test_temp_pytest/*/agent.jsonl')
+                'purdue/*/test_temp_pytest/*/agent.jsonl',
+                'purdue/*/agent.jsonl', 'purdue/*/live/agent.jsonl')
     paths = {path.parent for pattern in patterns for path in ARTIFACTS.glob(pattern)}
     if live_dir is not None:
         paths.add(live_dir)
@@ -65,11 +66,12 @@ def snapshot(run_id: str) -> dict:
     agent, safety = read_lines(path / 'agent.jsonl'), read_lines(path / 'safety.jsonl')
     states = read_lines(path / 'world.jsonl')
     submissions = read_lines(path / 'human_inputs.jsonl')
-    round_start = datetime.fromisoformat(submissions[-1]['recorded_at']).timestamp() if submissions else 0
+    goals = [item for item in submissions if item.get('kind', 'goal') == 'goal']
+    round_start = datetime.fromisoformat(goals[-1]['recorded_at']).timestamp() if goals else 0
     responses = [r for r in agent if r.get('type') == 'llm_response'
                  and datetime.fromisoformat(r['recorded_at']).timestamp() >= round_start]
     llm = responses[-1] if responses else {}
-    human = submissions[-1]['text'] if submissions else ((path / 'test_temp_human.txt').read_text() if (path / 'test_temp_human.txt').exists() else '')
+    human = goals[-1]['text'] if goals else ((path / 'test_temp_human.txt').read_text() if (path / 'test_temp_human.txt').exists() else '')
     if not human:
         human = llm.get('prompt', '').partition('\nHumanInput: ')[2]
     actions = []
@@ -84,6 +86,18 @@ def snapshot(run_id: str) -> dict:
     report_files = sorted((p for p in (path / 'behavior_results').glob('*.json')
                            if p.stat().st_mtime >= round_start), key=lambda p: p.stat().st_mtime)
     report = read_json(report_files[-1], {}) if report_files else {}
+    controls = [row['event'] for row in agent if row.get('type') == 'agent_control'
+                and datetime.fromisoformat(row['recorded_at']).timestamp() >= round_start]
+    if controls:
+        goal_id = controls[-1]['goal_id']
+        controls = [event for event in controls if event['goal_id'] == goal_id]
+        human = controls[-1]['human_input']
+        tasks = [event for event in controls if event['status'] == 'AWAITING_CONFIRMATION']
+        task = tasks[-1] if tasks else {}
+        actions = [{**action, 'arguments': json.loads(action['input'])} for action in task.get('actions', [])]
+        returned = [event for event in controls if event['status'] == 'EXECUTION_RETURNED'
+                    and event['task_id'] == task.get('task_id')]
+        report = (returned[-1].get('execution_result') or {}) if returned else {}
     result_file = path / 'test_temp_result.json'
     result = read_json(result_file, {}) if result_file.exists() and result_file.stat().st_mtime >= round_start else {}
     correction = read_json(path / 'test_temp_input_scope_correction.json', {})
@@ -101,7 +115,7 @@ def snapshot(run_id: str) -> dict:
     origin = datetime.fromisoformat(marker.read_text()).timestamp() - 1 if marker.exists() else None
     recovery = read_json(path / 'test_temp_operator_recovery_response.json', {})
     return {'id': run_id, 'human': human, 'submissions': submissions, 'llm': llm, 'agent_events': agent,
-        'operator_recovery': recovery.get('output', {}),
+        'operator_recovery': recovery.get('output', {}), 'dialogue': controls,
         'actions': actions, 'safety': safety, 'states': states[::max(1, len(states) // 500)],
         'last_state': states[-1] if states else None, 'report': report, 'result': result,
         'correction': correction, 'video': f'{run_id}/{video}' if video else None, 'video_origin': origin,
@@ -181,7 +195,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError('PX4 局部参考已重置，请重新确认地图标记')
                     if body.get('text') != confirmed.get('text'):
                         raise ValueError('确认后的任务已改动，请重新确认地图标记')
-                self.server.bridge.send(body.get('text'))
+                self.server.bridge.send(body)
                 self.server.map_confirmation = None
             else:
                 raise ValueError('接口不存在')

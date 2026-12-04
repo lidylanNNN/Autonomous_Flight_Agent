@@ -24,7 +24,7 @@
 
 V1 目标：取得初始观察后等待人工输入。`RosAgent` 根据观察和动作库生成行为序列；`SequenceExecutor` 逐项执行，失败即停；系统返回结果并更新观察，再等待人工反馈。任务成功须有状态证据，整条链须能在 PX4/Gazebo 测评。
 
-**主调用拓扑与 ROS-LLM 相同**；V1 先验收 JSON 动作序列。行为树、状态机、代码执行和示教扩库未实现前，不声称全功能等价。M7 已在既有主入口接入查询结果驱动的下一轮规划，每轮动作仍须用户整组确认；补充信息等待和飞行续轮尚未接入，范围见 [M7 计划](plans/M7.md)。
+**主调用拓扑与 ROS-LLM 相同**；V1 先验收 JSON 动作序列。行为树、状态机、代码执行和示教扩库未实现前，不声称全功能等价。M7 已在既有主入口接入查询结果驱动的下一轮规划，每轮动作仍须用户整组确认；终端提问及回答后规划已接入，飞行续轮尚未接入，范围见 [M7 计划](plans/M7.md)。
 
 飞行 Gate、PX4 Backend 和在途监测是**飞行适配扩展**，不是 ROS-LLM 原生模块；它们不改变主调用拓扑。
 
@@ -53,7 +53,7 @@ V1 目标：取得初始观察后等待人工输入。`RosAgent` 根据观察和
 |---|---|---|
 | 环境与状态 | `communication/`、`simulation/scripts/`、`Px4WorldStateAdapter`、`WorldStateAggregator` | M1/M2 的 PX4/Gazebo、ROS 2 消息和状态聚合基础已建立；运行环境以 `manifests/environment.yaml` 为准 |
 | MX-3 有人入口与行为序列 | `ros_agent_srv.main()` 已装配 `RosEnv`、`RosAgent`、观察服务和行为执行器；逐边调用见第 4 节 | M5 已接入实际观察摘要、五动作说明、真实 Flash 调用、预算保护及终端诊断，并取得独立进程下真实模型起降、多动作及超高拒绝的受控 SITL 证据；范围和遗留问题见 [M5 收口审查](plans/M5.md#4c-收口审查)。已接入查询结果驱动下一轮规划及终端整组确认，见第 4 节及 [U02b3 证据范围](plans/purdue.md#u02b3-终端确认与结果驱动规划结果) |
-| 本地交互 UI | `scripts/start_operator_ui.sh`、`operator_ui/` | 浏览器以 JSON 行传递原文给 `ros_agent_srv.main()` 的输入适配，不另建调度器。已验证真实浏览器、模型与地面拍照交付；支持状态、Trace、照片及历史回放，未接入规划确认、网页急停或相机直播。范围见 [交互 UI 记录](plans/interaction_ui.md) |
+| 本地交互 UI | `scripts/start_operator_ui.sh`、`operator_ui/` | 浏览器以 JSON 行传递原文给 `ros_agent_srv.main()` 的输入适配，不另建调度器。已验证真实浏览器、模型与地面拍照交付；支持状态、Trace、照片及历史回放；查询场景已接入网页回答及整轮动作确认，真实浏览器接线验证使用模型回放和观察替身，未接入网页急停或相机直播。范围见 [交互 UI 记录](plans/interaction_ui.md) |
 | MX-4 飞行动作服务 | `flight_atomic_action_server` 从 `--safety-json` 加载限制，发布 `hold`、`takeoff`、`goto`、`rtl`、`land` 并调用 Safety Gate | 五个服务测试覆盖 `UNKNOWN` 拒绝、Trace/状态读取失败零派发，以及替身批准、执行失败和异常响应；不代表 PX4/Gazebo 端到端证据 |
 | 确定性飞行动作 | `flight_execution_backend.py`、PX4 Command/Offboard adapters、Skill Registry | Takeoff、GoTo、Hold、RTL、Land 有代码映射；M3 调试脚本有 SITL 验证记录，不等于 Agent 任务闭环 |
 | 执行前 Safety | `SafetyExecutionGate` 调用 `SafetySupervisor`，批准后调用 `FlightExecutionBackend` | Gate 和检查器、决策 Trace 已实现；MX-4 1b 已移除 Proposal 与 Gate 的旧任务身份；ROS 侧 main 已按 M4-7c 设置默认权限并验证启动传参与日志；Takeoff/Land 的真实服务起降及 Hold 5 秒已通过，GoTo、RTL 已通过受控场景验证；见 [7f 记录](plans/M4.md#7f-实施记录)、[7g-1 记录](plans/M4.md#7g-1-实施记录)、[7g-2 记录](plans/M4.md#7g-2-实施记录)与 [7g-3 记录](plans/M4.md#7g-3-实施记录) |
@@ -125,7 +125,11 @@ tests/                 unit、contract、ros、integration、sitl、operator_ui
 
 当前主入口仍创建 RosEnv 和 RosAgent，由 run_session 调用二者。用户给出目标后，模型返回控制指令及一轮动作列表；主循环展示完整列表，用户确认后重新观察，再通过 RosEnv.step() 调用执行器。整组成功后，主循环把原始报告和新观察交给模型；新一轮列表必须再次确认。执行器不自行请求模型，RosEnv 不调用 RosAgent，也不在每个原子动作后重规划。
 
+模型缺少信息时可直接返回 WAIT_USER，由主循环展示模型原问题并等待回答；原目标和执行报告继续保留，回答随下一次请求交回模型。问题关联和恢复规则只在控制契约定义。
+
 上述结果驱动规划和用户确认是本项目 M7 扩展，不是上游原生功能。当前只开放地面地点查询；控制格式、次数上限和停止规则统一见[Agent 轮次控制契约](contracts/agent_decision.md)。原受控飞行证据仍按 [M5](plans/M5.md#4c-收口审查)界定，不能证明当前主入口已开放飞行续轮。
+
+相机模块通过只读 get_camera_observation 提供当前有效 CameraInfo，RosAgent 在规划前读取；参数及未知安装外参单独进入 prompt，不修改飞行状态来源或触发拍照。详细定义见[相机观察](contracts/rosllm_services.md#get_camera_observation读取当前相机参数)。
 
 ### 人工轮间反馈
 

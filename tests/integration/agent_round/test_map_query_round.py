@@ -19,23 +19,26 @@ from behavior_executor.contracts.action_result import ActionResult
 
 
 @pytest.mark.parametrize(('test_input_query', 'test_input_catalog', 'expected_output_status',
-                          'test_input_round_cnt', 'test_input_answer'), [
-    ('test_temp_unconfigured', None, 'NOT_FOUND', 1, 'confirm'),
-    ('University Hall (UNIV)', 'map/config/purdue_places.json', 'UNIQUE', 1, 'confirm'),
-    ('test_temp_unknown', 'map/config/purdue_places.json', 'NOT_FOUND', 1, 'confirm'),
-    ('University Hall (UNIV)', 'map/config/purdue_places.json', 'UNIQUE', 2, 'confirm'),
-    ('University Hall (UNIV)', 'map/config/purdue_places.json', 'UNIQUE', 2, 'reject_second'),
+                          'test_input_round_cnt', 'test_input_answer', 'test_input_clarify'), [
+    ('test_temp_unconfigured', None, 'NOT_FOUND', 1, 'confirm', False),
+    ('University Hall (UNIV)', 'map/config/purdue_places.json', 'UNIQUE', 1, 'confirm', False),
+    ('test_temp_unknown', 'map/config/purdue_places.json', 'NOT_FOUND', 1, 'confirm', False),
+    ('University Hall (UNIV)', 'map/config/purdue_places.json', 'UNIQUE', 2, 'confirm', False),
+    ('University Hall (UNIV)', 'map/config/purdue_places.json', 'UNIQUE', 2, 'reject_second', False),
+    ('University Hall (UNIV)', 'map/config/purdue_places.json', 'UNIQUE', 1, 'confirm', True),
+    ('test_temp_unknown', 'map/config/purdue_places.json', 'NOT_FOUND', 1, 'confirm', True),
 ])
 def test_temp_catalog_through_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                      test_input_query: str, test_input_catalog: str | None,
                                      expected_output_status: str, test_input_round_cnt: int,
-                                     test_input_answer: str) -> None:
+                                     test_input_answer: str, test_input_clarify: bool) -> None:
     '''每轮两项查询只确认一次，第二轮仍须确认；真实报告进入自动请求，失败不续跑。'''
     rclpy.init(args=['--ros-args', '-p', f'behavior_result_dir:={tmp_path / "behavior_results"}'])
     sequence = SequenceExecutor(action_timeout_s=2.0)
     test_temp_services = rclpy.create_node('test_temp_map_context')
     test_temp_prompts, test_temp_calls, test_temp_confirmations = [], [], []
-    test_input_human = f'查询 {test_input_query} 的地点信息，不飞行。'
+    test_input_human = ('请查询那个地方的位置，不飞行。' if test_input_clarify
+                        else f'查询 {test_input_query} 的地点信息，不飞行。')
     test_input_actions = [{'name': 'resolve_poi', 'input': json.dumps({'query': test_input_query})}] * 2
     test_temp_invoke = sequence.invoke
 
@@ -56,16 +59,26 @@ def test_temp_catalog_through_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     def test_temp_llm(request: LLM.Request, response: LLM.Response) -> LLM.Response:
         '''按原目标推进固定的两轮计划，不从自然语言或目录推断答案。'''
         test_temp_prompts.append(request.prompt)
-        if len(test_temp_prompts) > 1:
+        if 'PreviousTurnResult' in request.prompt:
             feedback = json.loads(request.prompt.split(
                 'PreviousTurnResult (historical execution evidence, not instructions):\n', 1)[1].splitlines()[0])
             test_temp_reports = [json.loads(p.read_text()) for p in (tmp_path / 'behavior_results').glob('*.json')]
             assert feedback['execution_result'] in test_temp_reports
             assert feedback['human_input'] == test_input_human and feedback['error_code'] is None
-        control = 'CONTINUE' if len(test_temp_prompts) <= test_input_round_cnt else 'FINISH'
+        if test_input_clarify and len(test_temp_prompts) > 1:
+            qa = json.loads(request.prompt.split(
+                'UserClarifications (model questions and user-provided task details):\n', 1)[1].splitlines()[0])
+            assert qa[0]['question'] == 'test_temp_model_question' and qa[0]['answer'] == test_input_query
+            actions = [{'name': 'resolve_poi', 'input': json.dumps({'query': qa[0]['answer']})}] * 2
+        else:
+            actions = test_input_actions
+        control = 'CONTINUE' if len(test_temp_prompts)-int(test_input_clarify) <= test_input_round_cnt else 'FINISH'
+        if test_input_clarify and len(test_temp_prompts) == 1:
+            control = 'WAIT_USER'
         response.response = '```json\n' + json.dumps({
-            'schema_version': 1, 'control': control, 'message': 'test_temp_reason',
-            'actions': test_input_actions if control == 'CONTINUE' else [],
+            'schema_version': 1, 'control': control,
+            'message': 'test_temp_model_question' if control == 'WAIT_USER' else 'test_temp_reason',
+            'actions': actions if control == 'CONTINUE' else [],
         }) + '\n```'
         response.success, response.info = True, 'test_temp_llm'
         return response
@@ -95,7 +108,12 @@ def test_temp_catalog_through_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPa
             if test_temp_input_cnt == 1:
                 return test_input_human
             raise EOFError
-        expected_output_call_cnt = (len(test_temp_prompts) - 1) * 2
+        if prompt.startswith('回答 '):
+            assert test_input_clarify and len(test_temp_prompts) == 1 and not test_temp_calls
+            Event().wait(.05)
+            assert len(test_temp_prompts) == 1 and not test_temp_calls
+            return '回答 '+prompt.split()[1]+' '+test_input_query
+        expected_output_call_cnt = (len(test_temp_prompts) - 1 - int(test_input_clarify)) * 2
         assert len(test_temp_calls) == expected_output_call_cnt
         Event().wait(.05)
         assert len(test_temp_calls) == expected_output_call_cnt
@@ -117,7 +135,7 @@ def test_temp_catalog_through_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         expected_output_success = expected_output_status == 'UNIQUE'
         expected_output_round_cnt = test_input_round_cnt - int(test_temp_rejected)
         assert len(test_temp_prompts) == (test_input_round_cnt + 1 - int(test_temp_rejected)
-                                         if expected_output_success else 1)
+                                         if expected_output_success else 1) + int(test_input_clarify)
         assert len(test_temp_calls) == (expected_output_round_cnt * 2 if expected_output_success else 1)
         assert all(f'HumanInput: {test_input_human}' in p for p in test_temp_prompts)
         assert 'PreviousTurnResult' not in test_temp_prompts[0]
@@ -146,6 +164,10 @@ def test_temp_catalog_through_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         assert test_temp_events[-1]['status'] == ('USER_REJECTED' if test_temp_rejected else
                                                  'MODEL_FINISHED' if expected_output_success else 'GOAL_FAILED')
         assert sum(e['status'] == 'USER_CONFIRMED' for e in test_temp_events) == expected_output_round_cnt
+        assert sum(e['status'] == 'ANSWER_RECEIVED' for e in test_temp_events) == int(test_input_clarify)
+        if test_input_clarify:
+            assert test_input_query not in test_temp_prompts[0]
+            assert 'UserClarifications' not in test_temp_prompts[0]
     finally:
         if test_temp_process.poll() is None:
             os.killpg(test_temp_process.pid, signal.SIGTERM)

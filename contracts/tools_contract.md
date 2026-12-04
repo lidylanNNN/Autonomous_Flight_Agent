@@ -4,7 +4,7 @@
 
 工具的业务语义以本文件为准；ROS 传输字段和序列执行协议见 [ROS 服务契约](rosllm_services.md)。Safety 规则与 Backend 内部模型分别由对应契约维护。工具存在于文档中不等于已实现或已接入。
 
-Agent 的继续、等待、结束和失败属于主入口控制，定义见[Agent 轮次控制契约](agent_decision.md)（终端查询已接通，等待补充尚未接通）；它们不属于原子工具。
+Agent 的继续、等待、结束和失败属于主入口控制，定义见[Agent 轮次控制契约](agent_decision.md)（终端问答和查询已接通）；它们不属于原子工具。
 
 ## 工具清单
 
@@ -18,7 +18,6 @@ Agent 的继续、等待、结束和失败属于主入口控制，定义见[Agen
 | `capture_photo` | 保存本次请求后的新照片及来源 | [拍照](#capture_photo)、[新鲜度](#采集有效性) | 已接入；[M6 交接](../plans/M6.md#t07b-唯一交接索引2026-11-19) |
 | `inspect_image` | 检测紧邻前项照片中的人物 | [图片检测](#inspect_image) | 已接入；固定场景范围见同上 M6 交接 |
 | `resolve_poi` | 按名称查询本地地点目录 | [地名查询](#resolve_poi) | 已接入默认空目录与显式校园目录；[查询验证范围](../plans/M7.md#u02a2b-校园真实目录接线2026-12-03) |
-| `ask_for_information` | 向用户取得缺失的任务信息 | [待定义工具](#ask_for_information) | 仅有 M7 需求，接口未定义、未实现 |
 
 状态描述只涵盖所链接的验证范围，不代表一般可靠性或完整任务通过。新鲜度、输出字段和失败码以下方对应章节为准，索引不重复定义。
 
@@ -46,7 +45,6 @@ Agent 开发负责人定义任务所需能力、参数与结果语义、调用�
 | `capture_photo` | `capture_photo` | [capture_photo_server.py](../camera/adapters/ros2/capture_photo_node.py) | 已接入 |
 | `inspect_image` | `inspect_image` | [inspect_image_server.py](../perception/adapters/ros2/inspect_image_node.py) | 已接入 |
 | `resolve_poi` | `resolve_poi` | [map/entrypoints/resolve_poi_service.py](../map/entrypoints/resolve_poi_service.py) | 已接入，目录由操作者选择 |
-| `ask_for_information` | 待 U02c1 定义 | 未定 | 未实现 |
 
 业务参数不允许携带服务地址、Authority 或安全限制。新增工具须同步服务提供方、Registry、白名单及正式装配；仅更新这张映射表不能证明生产接入。
 
@@ -497,10 +495,6 @@ way/relation 的代表点须由可追溯的原始几何生成并人工核对，�
 
 本地目录可能漏收地点，故 `NOT_FOUND` 仅指当前目录；严格名称匹配不保证中文译名可用。数据许可不证明地图与仿真几何对齐。校园目录仅覆盖已核对的单栋建筑，其他条目须另行核对来源、标识及配准；真实模型选工具、地图标记及完整任务仍按 M7 后续批次验收。
 
-## ask_for_information
+## 提问和回答
 
-状态：需求已列入 M7，接口未定义、未实现。
-
-`ask_for_information` 的功能需求：任务缺少检查范围、地点选择等必要信息时向用户提问，取得回答后供重新规划使用；等待期间不继续派发待确认动作。首个任务在起飞前完成补充。
-
-其请求、响应、问题关联、回答校验、取消、超时及恢复接口由 [M7 U02c1](../plans/M7.md#42-接通查询补充信息与重新规划)另行评审，当前不提供可调用接口。空中等待尚未支持；本节不将拟议服务当作已注册工具，也不预填新字段。
+用户已选择由模型直接返回 WAIT_USER，在 message 中自行生成问题；不新增 ask_for_information 工具或 ROS 服务，不加入工具注册表。终端等待、问题与回答关联和恢复规则统一见[Agent 控制契约](agent_decision.md)。

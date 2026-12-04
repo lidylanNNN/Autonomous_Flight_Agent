@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from px4_msgs.msg import VehicleLocalPosition
 from rosgraph_msgs.msg import Clock
+from rosidl_runtime_py.convert import message_to_ordereddict
 from sensor_msgs.msg import CameraInfo, Image
 
 from camera.contracts.capture_model import CaptureError
@@ -29,6 +30,25 @@ class FrameBuffer:
         self._clock = self._progress = self._highest = 0
         self._clock_reset_detected = False
         self._process_id = str(uuid4())
+
+    def camera_parameters(self) -> dict[str, Any]:
+        '''只读当前有效配对帧的标定，不等待新照片或读取飞机位置。'''
+        with self._condition:
+            if self._clock_reset_detected:
+                raise CaptureError('CLOCK_RESET')
+            now = time.monotonic_ns()
+            if not self.clock_ready(now):
+                raise CaptureError('CLOCK_UNAVAILABLE')
+            for image, received in reversed(self._images):
+                info = self._infos.get(stamp_ns(image))
+                if (0 <= now - received <= 500_000_000
+                        and 0 <= self._clock - stamp_ns(image) <= 500_000_000
+                        and valid_frame(image, info)):
+                    return {'camera_info': {'source_topic': '/camera/camera_info',
+                                             **message_to_ordereddict(info)},
+                            'image_stamp_ns': stamp_ns(image), 'mounting_transform': None,
+                            'frame_convention': 'unverified'}
+            raise CaptureError('FRAME_TIMEOUT')
 
     def wait_frame(self, started: int, baseline: int) -> tuple[
             Image, CameraInfo, dict[str, int | str], VehicleLocalPosition]:

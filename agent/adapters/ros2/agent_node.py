@@ -150,13 +150,15 @@ class RosAgent:
         self._recorder = recorder
         self._action_library = action_library
         self._llm_client = node.create_client(LLM, 'call_llm')
+        self._camera_client = node.create_client(Observation, 'get_camera_observation')
 
-    def get_action(self, human: str, obs: Observation.Response, previous_turn: dict | None = None) -> LLM.Response:
-        '''组合新输入、观察及上一轮反馈；观察失败时仍不调用模型。'''
+    def get_action(self, human: str, obs: Observation.Response, previous_turn: dict | None = None,
+                   clarifications: list[dict[str, str]] | None = None) -> LLM.Response:
+        '''组合原目标、观察、执行报告及模型问答；观察失败时不调用模型。'''
 
         if not obs.success:
             return LLM.Response(success=False, response='', info='OBSERVATION_UNAVAILABLE')
-        prompt = build_prompt(human, obs.observation, obs.source, self._action_library, previous_turn)
+        prompt = build_prompt(human, obs.observation, obs.source, self._action_library, previous_turn, clarifications, self._camera_parameters())
         response = cast(
             LLM.Response,
             _call_service(
@@ -171,6 +173,24 @@ class RosAgent:
         except OSError as error:
             raise OSError(f'LLM_TRACE_WRITE_FAILED: {error}') from error
         return response
+
+    def _camera_parameters(self) -> dict[str, Any]:
+        '''读取可选相机观察；不存在或失败时保持未知，不阻断既有规划。'''
+        result: dict[str, Any] = {'available': False, 'source': 'get_camera_observation',
+                                  'message': 'SERVICE_UNAVAILABLE'}
+        try:
+            if self._camera_client.wait_for_service(timeout_sec=0.1):
+                response = _call_service(self._node, self._camera_client, Observation.Request(),
+                                         timeout_s=1.0, discovery_timeout_s=0.0)
+                result.update(source=response.source, message=response.message)
+                if response.success:
+                    parameters = json.loads(response.observation)
+                    if not isinstance(parameters, dict):
+                        raise ValueError('expected camera parameter object')
+                    result.update(available=True, parameters=parameters)
+        except (RuntimeError, ValueError) as error:
+            result.update(available=False, message=str(error))
+        return result
 
     @staticmethod
     def extract_behavior(result: LLM.Response) -> str:

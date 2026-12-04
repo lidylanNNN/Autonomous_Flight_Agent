@@ -13,11 +13,12 @@ from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rosgraph_msgs.msg import Clock
-from rosllm_srvs.srv import AtomicAction
+from rosllm_srvs.srv import AtomicAction, Observation
 from sensor_msgs.msg import CameraInfo, Image
 
 from camera.components.frame_buffer import FrameBuffer
 from camera.components.photo_store import PhotoStore
+from camera.contracts.capture_model import CaptureError
 from camera.workflows.capture_photo import CapturePhoto
 
 
@@ -46,9 +47,25 @@ class CapturePhotoServer(Node):
         self.create_subscription(Clock, '/clock', self.receive_clock,
                                  QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT),
                                  callback_group=callbacks)
+        self.create_service(Observation, 'get_camera_observation', self.get_camera_observation,
+                            callback_group=ReentrantCallbackGroup())
         self.create_service(AtomicAction, 'capture_photo', self.capture,
                             callback_group=ReentrantCallbackGroup())
 
+
+    def get_camera_observation(self, request: Observation.Request,
+                               response: Observation.Response) -> Observation.Response:
+        '''提供现有标定快照，读取失败时明确未知，不触发拍照。'''
+        response.source = 'capture_photo_server/camera_info'
+        try:
+            response.observation = json.dumps(self.frames.camera_parameters(), allow_nan=False)
+            response.success = True
+            response.message = '当前配对相机参数；安装外参和光学坐标约定未核实'
+        except CaptureError as error:
+            response.success = False
+            response.observation = ''
+            response.message = str(error)
+        return response
 
     def capture(self, request: AtomicAction.Request,
                 response: AtomicAction.Response) -> AtomicAction.Response:
