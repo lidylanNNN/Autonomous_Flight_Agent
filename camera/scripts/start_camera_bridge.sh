@@ -13,6 +13,10 @@ elif [[ $# -ne 0 ]]; then
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# 启动前进入项目共享内存限制组。
+if ! grep -q '/flightdemo.slice/' /proc/self/cgroup; then
+  exec bash "${SCRIPT_DIR}/../../scripts/run_memory_guard.sh" bash "${SCRIPT_DIR}/start_camera_bridge.sh" "$@"
+fi
 set +u
 # shellcheck disable=SC1091
 source /opt/ros/jazzy/setup.bash

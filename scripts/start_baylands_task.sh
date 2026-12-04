@@ -4,6 +4,10 @@ set -euo pipefail
 # 唯一目标：装配已有 Agent 服务与 Baylands 地理地图；启动本身不提交飞行任务。
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT}"
+# 启动前进入项目共享内存限制组。
+if ! grep -q '/flightdemo.slice/' /proc/self/cgroup; then
+  exec bash "${ROOT}/scripts/run_memory_guard.sh" bash "${ROOT}/scripts/start_baylands_task.sh" "$@"
+fi
 PORT="${BAYLANDS_UI_PORT:-8766}"
 RUN="${BAYLANDS_RUN_DIR:-${ROOT}/artifacts/baylands/sessions/$(date -u +%Y%m%dT%H%M%S%NZ)}"
 mkdir -p "${RUN}"

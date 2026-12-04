@@ -2,6 +2,10 @@
 set -euo pipefail
 TASK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$TASK_ROOT"
+# 启动前进入项目共享内存限制组。
+if ! grep -q '/flightdemo.slice/' /proc/self/cgroup; then
+  exec bash "${TASK_ROOT}/scripts/run_memory_guard.sh" bash "${TASK_ROOT}/scripts/start_operator_ui.sh" "$@"
+fi
 set +u
 source /opt/ros/jazzy/setup.bash
 source communication/install/setup.bash

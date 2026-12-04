@@ -5,6 +5,7 @@ usage() {
   echo "Usage: $0 [--model x500|x500_mono_cam] [--world default|m7-warehouse|baylands|purdue]"
 }
 
+SIM_ORIGINAL_ARGS=("$@")
 SIM_MODEL="x500"
 SIM_WORLD="default"
 while [[ $# -gt 0 ]]; do
@@ -24,6 +25,10 @@ if [[ ( "${SIM_WORLD}" == "m7-warehouse" || "${SIM_WORLD}" == "purdue" ) && "${S
   exit 2
 fi
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# 启动前进入项目共享内存限制组。
+if ! grep -q '/flightdemo.slice/' /proc/self/cgroup; then
+  exec bash "${PROJECT_ROOT}/scripts/run_memory_guard.sh" bash "${PROJECT_ROOT}/simulation/scripts/start_simulation.sh" "${SIM_ORIGINAL_ARGS[@]}"
+fi
 
 PX4_ROOT="${PX4_ROOT:-${HOME}/PX4-Autopilot}"
 AGENT_BIN="${XRCE_AGENT_BIN:-${HOME}/.local/bin/MicroXRCEAgent}"
