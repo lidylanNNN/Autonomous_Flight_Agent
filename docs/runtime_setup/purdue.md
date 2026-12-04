@@ -23,6 +23,8 @@ gz sim -r simulation/worlds/purdue.sdf
 
 退出使用终端 Ctrl-C。不要用 Baylands 任务启动脚本访问校园：该脚本仍启动 Baylands，地图位置校验也仍限定在原区域。校园地理参考及候选出生点已固定在资源清单，上述 GUI 命令只查看静态场景，不生成飞机。
 
+内存保护由启动脚本自动启用；额度、独立 GUI 命令的保护方式和停止方法见[内存保护](memory_protection.md)。
+
 ## 飞机地面启动（航向、GPS 与相机已通过地面复核）
 
 首次使用先准备磁力计修复；这会校验冻结版本并应用仓库内的 PX4 最小补丁，下载源码只在显式 `--fetch` 时发生：
@@ -165,3 +167,11 @@ bash scripts/start_operator_ui.sh --live-dir artifacts/operator_ui/my_query_sess
 ## 规划前读取相机参数
 
 已有 capture_photo_server 与相机桥接正常运行时，会同时提供只读 get_camera_observation。Agent 在每次规划前读取当前有效 CameraInfo 并放入实际 prompt；无需先拍照。读取失败或没有当前有效帧时明确显示 unavailable，不使用历史文件或默认参数。机体到相机安装外参及光学坐标约定仍未核实，不能据此承诺楼顶覆盖。参数定义见[服务契约](../../contracts/rosllm_services.md#get_camera_observation读取当前相机参数)。
+
+## 地图、Gazebo 和相机三框演示
+
+启动入口：`bash scripts/start_purdue_views.sh`。该入口自动进入[内存保护组](memory_protection.md)，启动真实校园地面仿真、Gazebo GUI、相机桥、显示采集和只读 UI；不启动 Agent、模型或飞行动作服务。默认地址为 `http://127.0.0.1:8767`，运行目录输出到终端。
+
+Gazebo 画面只采集指定的 `Gazebo Sim` 窗口，机载相机读取 `/camera/image_raw`；两路最长边 960 像素、上限 5 帧/秒，各覆盖同一张快照。超过 2 秒没有新帧就隐藏旧图。页面的实时画面独立于当前选择的任务记录，历史录像和照片在折叠区，不保证三路时间同步。地图仍复用既有地点查询记录，选择校园查询记录查看建筑位置；此入口未接入校园飞机实时地图，也不开放地图派发。
+
+显示采集需要 X11 的 `DISPLAY`、`xwininfo`、`xprop`、已有 `ffmpeg` 和系统 OpenCV/ROS Python 环境。可以分别运行 `operator_ui/live_frames.py --output-dir <目录> --gazebo-window-id <窗口ID>` 与 `operator_ui/server.py --frames-dir <同一目录>`；独立命令应通过内存保护脚本启动。专用浏览器也必须进入保护组并使用独立用户目录，禁止复用组外已有浏览器进程。

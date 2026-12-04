@@ -5,6 +5,7 @@ import argparse
 import json
 import mimetypes
 import secrets
+import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -122,6 +123,18 @@ def snapshot(run_id: str) -> dict:
         'photos': photos, 'poster': poster, 'console': (path / 'agent_console.log').read_text()[-12000:] if (path / 'agent_console.log').exists() else ''}
 
 
+def frame_status(directory: Path | None, source: str) -> dict:
+    '''只接受两路显示源，过期文件不能作为实时画面。'''
+    if source not in {'gazebo', 'camera'}:
+        raise ValueError('显示来源无效')
+    state = read_json(directory / f'{source}.json', {}) if directory else {}
+    updated = state.get('updated_at')
+    valid = isinstance(updated, (int, float)) and -1 <= time.time() - updated <= 2
+    path = directory / f'{source}.jpg' if directory else None
+    available = bool(valid and path and path.is_file() and 0 < path.stat().st_size <= 1_000_000)
+    return {'available': available, 'updated_at': updated if valid else None}
+
+
 class Handler(BaseHTTPRequestHandler):
     '''提供只绑定本机的页面与有限接口。'''
 
@@ -130,7 +143,17 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         query = parse_qs(parsed.query)
         try:
-            if parsed.path == '/api/status':
+            if parsed.path == '/api/live-frames':
+                directory = getattr(self.server, 'frames_dir', None)
+                self.respond(200, {source: frame_status(directory, source) for source in ('gazebo', 'camera')})
+            elif parsed.path == '/live-frame':
+                source = query.get('source', [''])[0]
+                directory = getattr(self.server, 'frames_dir', None)
+                if frame_status(directory, source)['available']:
+                    self.file(directory / f'{source}.jpg')
+                else:
+                    self.respond(503, {'error': '画面未连接或已过期'})
+            elif parsed.path == '/api/status':
                 self.respond(200, self.server.bridge.status())
             elif parsed.path == '/api/map':
                 state = read_json(self.server.map_state, {}) if self.server.map_state else {}
@@ -231,6 +254,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Type', mimetypes.guess_type(path.name)[0] or 'application/octet-stream')
         self.send_header('Content-Length', str(end - start + 1))
         self.send_header('Accept-Ranges', 'bytes')
+        self.send_header('Cache-Control', 'no-store')
         if partial:
             self.send_header('Content-Range', f'bytes {start}-{end}/{size}')
         self.end_headers()
@@ -254,11 +278,13 @@ def main() -> None:
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--live-dir', type=Path)
     parser.add_argument('--map-state', type=Path)
+    parser.add_argument('--frames-dir', type=Path)
     args = parser.parse_args()
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
     server.bridge = AgentBridge(ROOT, args.live_dir.resolve() if args.live_dir else None)
     server.map_state = args.map_state.resolve() if args.map_state else None
     server.map_confirmation = None
+    server.frames_dir = args.frames_dir.resolve() if args.frames_dir else None
     print(f'http://127.0.0.1:{args.port}', flush=True)
     try:
         server.serve_forever()

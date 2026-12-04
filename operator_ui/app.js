@@ -85,11 +85,11 @@ async function load() {
   const video=$('video'), current=data.video?mediaUrl(data.video):'';
   video.poster=data.poster?mediaUrl(data.poster):'';
   if(video.dataset.path!==current){video.dataset.path=current;if(current){video.src=current;video.load();}else{video.removeAttribute('src');video.load();}}
-  const latestPhoto=current?null:data.photos.at(-1);
+  const latestPhoto=data.photos.at(-1);
   if(latestPhoto)$('livePhoto').src=mediaUrl(latestPhoto.path);
   $('livePhoto').classList.toggle('hidden',!latestPhoto);
-  video.classList.toggle('hidden',!current); $('emptyVideo').classList.toggle('hidden',!!current||!!latestPhoto);
-  $('viewerLabel').textContent=current?'GAZEBO · 本轮历史录像':latestPhoto?'本轮最近拍照结果 · 非直播':'实时状态 · 相机直播未接入';
+  video.classList.toggle('hidden',!current); $('emptyVideo').classList.toggle('hidden',!!current);
+  $('viewerLabel').textContent=current?'本轮历史录像 · 非直播':'本轮没有历史录像';
   const events=[...data.safety,...(data.agent_events||[])].sort((a,b)=>Date.parse(a.recorded_at)-Date.parse(b.recorded_at));
   $('trace').replaceChildren(); $('traceCount').textContent=events.length;
   for(const record of events){ const reject=record.decision?.decision==='REJECT'; const recovery=(data.operator_recovery?.proposal_id&&(record.proposal?.proposal_id===data.operator_recovery.proposal_id||record.command?.proposal_id===data.operator_recovery.proposal_id))||(data.operator_recovery?.execution_id===record.result?.execution_id&&!!record.result?.execution_id);
@@ -155,3 +155,23 @@ $('example').onclick=()=>{$('task').value=originalTask;}; $('task').value=localS
 document.querySelectorAll('.tab').forEach(button=>button.onclick=()=>{document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('selected',b===button));document.querySelectorAll('.tab-body').forEach(p=>p.classList.toggle('hidden',p.id!==button.dataset.tab));});
 async function refresh(){if(polling||interactionBusy)return;polling=true;const version=sessionVersion;try{const next=await api('/api/status');if(version!==sessionVersion)return;session=next;connection();if(liveSelected())await load();}catch(e){$('connection').textContent='本地服务不可达';}finally{polling=false;}}
 (async()=>{try{session=await api('/api/status');const runs=await listRuns();const requested=new URLSearchParams(location.search).get('run');const first=requested?runs.find(r=>r.id===requested):runs.find(r=>r.id===session.run_id)||runs[0];if(first)await select(first.id);else if(requested)notify('指定运行记录不存在');connection();setInterval(refresh,1400);}catch(e){notify(e.message);}})();
+
+let framesPolling=false;
+async function refreshFrames(){
+  if(framesPolling)return;framesPolling=true;
+  try{
+    const frames=await api('/api/live-frames');
+    for(const source of ['gazebo','camera']){
+      const frame=frames[source],image=$(source+'Live');
+      $(source+'Status').textContent=frame.available?'实时 · '+new Date(frame.updated_at*1000).toLocaleTimeString():'未连接或画面已过期';
+      image.classList.toggle('hidden',!frame.available);$(source+'Empty').classList.toggle('hidden',frame.available);
+      if(frame.available&&image.dataset.stamp!==String(frame.updated_at)){
+        image.dataset.stamp=String(frame.updated_at);image.src='/live-frame?source='+source+'&t='+frame.updated_at;
+      }
+    }
+  }catch(error){
+    for(const source of ['gazebo','camera']){$(source+'Live').classList.add('hidden');$(source+'Empty').classList.remove('hidden');$(source+'Status').textContent='显示服务不可达';}
+  }finally{framesPolling=false;}
+}
+for(const source of ['gazebo','camera'])$(source+'Live').onerror=()=>{$(source+'Live').classList.add('hidden');$(source+'Empty').classList.remove('hidden');$(source+'Status').textContent='图像读取失败，等待新帧';};
+refreshFrames();setInterval(refreshFrames,200);
