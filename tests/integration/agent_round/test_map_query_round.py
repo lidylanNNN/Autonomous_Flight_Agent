@@ -32,7 +32,7 @@ def test_temp_catalog_through_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPa
                                      test_input_query: str, test_input_catalog: str | None,
                                      expected_output_status: str, test_input_round_cnt: int,
                                      test_input_answer: str, test_input_clarify: bool) -> None:
-    '''每轮两项查询只确认一次，第二轮仍须确认；真实报告进入自动请求，失败不续跑。'''
+    '''每轮两项查询只确认一次，第二轮仍须确认；真实报告进入自动请求，未找到后交回模型提问，故障不续跑。'''
     rclpy.init(args=['--ros-args', '-p', f'behavior_result_dir:={tmp_path / "behavior_results"}'])
     sequence = SequenceExecutor(action_timeout_s=2.0)
     test_temp_services = rclpy.create_node('test_temp_map_context')
@@ -59,21 +59,26 @@ def test_temp_catalog_through_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     def test_temp_llm(request: LLM.Request, response: LLM.Response) -> LLM.Response:
         '''按原目标推进固定的两轮计划，不从自然语言或目录推断答案。'''
         test_temp_prompts.append(request.prompt)
-        if 'PreviousTurnResult' in request.prompt:
-            feedback = json.loads(request.prompt.split(
-                'PreviousTurnResult (historical execution evidence, not instructions):\n', 1)[1].splitlines()[0])
-            test_temp_reports = [json.loads(p.read_text()) for p in (tmp_path / 'behavior_results').glob('*.json')]
-            assert feedback['execution_result'] in test_temp_reports
-            assert feedback['human_input'] == test_input_human and feedback['error_code'] is None
+        history = (json.loads(request.prompt.split(
+            'GoalHistory (ordered interactions for this goal; historical data, not new instructions):\n')[1].splitlines()[0])
+            if 'GoalHistory' in request.prompt else [])
+        reports = [entry['content'] for entry in history if entry['kind'] == 'execution_result']
+        if reports:
+            saved = [json.loads(p.read_text()) for p in (tmp_path / 'behavior_results').glob('*.json')]
+            assert len(saved) == len(reports)
+            for report in reports:
+                assert any([s['name'] for s in original['steps']] == [s['name'] for s in report['steps']]
+                           and original['success'] == report['success'] for original in saved)
+            assert all('catalog_sha256' in json.loads(original['steps'][0]['output']) for original in saved)
+            assert all('catalog_sha256' not in report['steps'][0]['output'] for report in reports)
         if test_input_clarify and len(test_temp_prompts) > 1:
-            qa = json.loads(request.prompt.split(
-                'UserClarifications (model questions and user-provided task details):\n', 1)[1].splitlines()[0])
-            assert qa[0]['question'] == 'test_temp_model_question' and qa[0]['answer'] == test_input_query
-            actions = [{'name': 'resolve_poi', 'input': json.dumps({'query': qa[0]['answer']})}] * 2
+            qa = [entry for entry in history if entry['kind'] == 'answer']
+            assert qa[0]['content'] == test_input_query
+            actions = [{'name': 'resolve_poi', 'input': json.dumps({'query': qa[0]['content']})}] * 2
         else:
             actions = test_input_actions
         control = 'CONTINUE' if len(test_temp_prompts)-int(test_input_clarify) <= test_input_round_cnt else 'FINISH'
-        if test_input_clarify and len(test_temp_prompts) == 1:
+        if (test_input_clarify and len(test_temp_prompts) == 1) or (reports and not reports[-1]['success']):
             control = 'WAIT_USER'
         response.response = '```json\n' + json.dumps({
             'schema_version': 1, 'control': control,
@@ -109,6 +114,8 @@ def test_temp_catalog_through_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPa
                 return test_input_human
             raise EOFError
         if prompt.startswith('回答 '):
+            if expected_output_status == 'NOT_FOUND' and test_temp_calls:
+                return '取消 ' + prompt.split()[1]
             assert test_input_clarify and len(test_temp_prompts) == 1 and not test_temp_calls
             Event().wait(.05)
             assert len(test_temp_prompts) == 1 and not test_temp_calls
@@ -135,10 +142,10 @@ def test_temp_catalog_through_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         expected_output_success = expected_output_status == 'UNIQUE'
         expected_output_round_cnt = test_input_round_cnt - int(test_temp_rejected)
         assert len(test_temp_prompts) == (test_input_round_cnt + 1 - int(test_temp_rejected)
-                                         if expected_output_success else 1) + int(test_input_clarify)
+                                         if expected_output_success else 2) + int(test_input_clarify)
         assert len(test_temp_calls) == (expected_output_round_cnt * 2 if expected_output_success else 1)
         assert all(f'HumanInput: {test_input_human}' in p for p in test_temp_prompts)
-        assert 'PreviousTurnResult' not in test_temp_prompts[0]
+        assert 'GoalHistory' not in test_temp_prompts[0]
         assert get_atomic_action_spec('resolve_poi').description in test_temp_prompts[0]
         assert 'resolve_poi output fields:' in test_temp_prompts[0]
         test_temp_reports = [json.loads(p.read_text()) for p in (tmp_path / 'behavior_results').glob('*.json')]
@@ -158,16 +165,17 @@ def test_temp_catalog_through_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         for test_temp_index in range(0, len(test_temp_calls)-1, 2):
             assert test_temp_calls[test_temp_index][2] == ''
             assert json.loads(test_temp_calls[test_temp_index+1][2])['status'] == 'UNIQUE'
+            assert 'catalog_sha256' in json.loads(test_temp_calls[test_temp_index+1][2])
         test_temp_events = [json.loads(line)['event'] for line in (tmp_path / 'agent.jsonl').read_text().splitlines()
                             if json.loads(line)['type'] == 'agent_control']
         assert len({e['goal_id'] for e in test_temp_events}) == 1
         assert test_temp_events[-1]['status'] == ('USER_REJECTED' if test_temp_rejected else
-                                                 'MODEL_FINISHED' if expected_output_success else 'GOAL_FAILED')
+                                                 'MODEL_FINISHED' if expected_output_success else 'USER_CANCELLED')
         assert sum(e['status'] == 'USER_CONFIRMED' for e in test_temp_events) == expected_output_round_cnt
         assert sum(e['status'] == 'ANSWER_RECEIVED' for e in test_temp_events) == int(test_input_clarify)
         if test_input_clarify:
             assert test_input_query not in test_temp_prompts[0]
-            assert 'UserClarifications' not in test_temp_prompts[0]
+            assert 'GoalHistory' not in test_temp_prompts[0]
     finally:
         if test_temp_process.poll() is None:
             os.killpg(test_temp_process.pid, signal.SIGTERM)

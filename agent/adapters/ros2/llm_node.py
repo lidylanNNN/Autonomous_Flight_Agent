@@ -17,7 +17,7 @@ from agent.components.llm_provider import _LLMError, _request_completion
 _FIXED_BEHAVIOR = '```json\n' + json.dumps({
     'schema_version': 1, 'control': 'CONTINUE',
     'actions': [{'name': 'hold', 'input': '{"duration_s":1.0}'}, {'name': 'rtl', 'input': '{}'}],
-    'message': '显式固定开发回复：保持后返航；当前查询主入口会拒绝这些动作。',
+    'message': '显式固定开发回复：保持后返航；必须确认整组动作后才会执行。',
 }, ensure_ascii=False) + '\n```'
 
 

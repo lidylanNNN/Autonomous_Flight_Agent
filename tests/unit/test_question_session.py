@@ -11,7 +11,7 @@ from agent.workflows.human_session import run_session
 
 @pytest.mark.parametrize(('test_input_case', 'expected_output_status', 'expected_output_request_cnt'), [
     ('answer', 'MODEL_FINISHED', 2), ('after_execution', 'MODEL_FINISHED', 3),
-    ('repeat', 'DECISION_LIMIT_REACHED', 4), ('cancel', 'USER_CANCELLED', 1),
+    ('repeat', 'DECISION_LIMIT_REACHED', 12), ('cancel', 'USER_CANCELLED', 1),
     ('eof', 'SESSION_STOPPED', 1), ('bad_observation', 'GOAL_FAILED', 1),
     ('answer_trace_failure', 'trace_failure', 1),
 ])
@@ -34,11 +34,10 @@ def test_temp_question_answers_stay_with_goal(test_input_case: str, expected_out
             raise OSError('test_temp_answer_trace_failed')
         test_temp_events.append(json.loads(json.dumps(event)))
 
-    def test_temp_decide(human: str, observation: object, previous_turn: dict | None,
-                         clarifications: list) -> SimpleNamespace:
+    def test_temp_decide(human: str, observation: object, goal_history: list) -> SimpleNamespace:
         '''仅脚本化模型控制，记录真正传入的原目标、历史和问答。'''
         assert human == 'test_temp_original_goal'
-        test_temp_requests.append(json.loads(json.dumps({'previous': previous_turn, 'qa': clarifications})))
+        test_temp_requests.append(json.loads(json.dumps(goal_history)))
         index = len(test_temp_requests)
         control = 'WAIT_USER' if index == 1 or test_input_case == 'repeat' else 'FINISH'
         if test_input_case == 'after_execution':
@@ -85,13 +84,59 @@ def test_temp_question_answers_stay_with_goal(test_input_case: str, expected_out
         assert test_temp_events[-1]['status'] == expected_output_status
     assert len(test_temp_requests) == expected_output_request_cnt
     assert test_temp_env.step.call_count == int(test_input_case == 'after_execution')
-    assert test_temp_requests[0]['qa'] == []
+    assert test_temp_requests[0] == []
     answers = [e for e in test_temp_events if e['status'] == 'ANSWER_RECEIVED']
     assert all(e['answer'] == test_input_answer for e in answers)
     for request in test_temp_requests:
-        assert len({qa['question_id'] for qa in request['qa']}) == len(request['qa'])
+        answers = [entry for entry in request if entry['kind'] == 'answer']
+        assert len({qa['question_id'] for qa in answers}) == len(answers)
+        assert all(qa['content'] == test_input_answer for qa in answers)
     if test_input_case == 'after_execution':
-        assert test_temp_requests[-1]['previous']['execution_result'] == test_input_report
-        assert test_temp_requests[-1]['qa'][0]['answer'] == test_input_answer
+        assert [e['content'] for e in test_temp_requests[-1] if e['kind'] == 'execution_result'] == [test_input_report]
+        assert [e['content'] for e in test_temp_requests[-1] if e['kind'] == 'answer'] == [test_input_answer]
     if test_input_case == 'repeat':
-        assert [len(request['qa']) for request in test_temp_requests] == [0, 1, 2, 3]
+        assert [sum(e['kind'] == 'answer' for e in request) for request in test_temp_requests] == list(range(expected_output_request_cnt))
+
+
+def test_temp_describe_tools_loads_only_requested_parameters_before_confirmation() -> None:
+    '''目录查询与动作确认分开，后续模型只收到查询过的参数。'''
+    from agent.components.prompt_builder import build_prompt
+
+    test_temp_env, test_temp_agent = Mock(), Mock()
+    obs = SimpleNamespace(success=True)
+    test_temp_env.get_obs.return_value = obs
+    test_temp_env.step.return_value = (obs, 0, False, {'execution_result': {'success': True}})
+    test_temp_agent.extract_decision.side_effect = lambda result: extract_decision(result.response)
+    test_input_replies = iter([
+        ('DESCRIBE_TOOLS', [{'name': 'describe_tools', 'input': '{"names":["goto","capture_photo"]}'}]),
+        ('CONTINUE', [{'name': 'capture_photo', 'input': '{}'}]),
+        ('FINISH', []),
+    ])
+    test_temp_prompts = []
+    test_temp_events = []
+
+    def test_temp_get_action(human, obs, *, goal_history):
+        test_temp_prompts.append(build_prompt(human, 'observation', 'source', 'short directory', goal_history))
+        control, actions = next(test_input_replies)
+        return SimpleNamespace(success=True, response='\x60\x60\x60json\n' + json.dumps({
+            'schema_version': 1, 'control': control, 'actions': actions, 'message': 'test',
+        }) + '\n\x60\x60\x60')
+
+    def test_temp_read_input(prompt):
+        if not test_temp_events:
+            return 'test goal'
+        if prompt.startswith('确认 '):
+            test_temp_env.step.assert_not_called()
+            return '确认 ' + prompt.split()[1]
+        raise EOFError
+
+    test_temp_agent.get_action.side_effect = test_temp_get_action
+    run_session(test_temp_env, test_temp_agent, test_temp_read_input, is_running=lambda: True,
+                logger=Mock(), record=test_temp_events.append)
+    assert 'input_schema=' not in test_temp_prompts[0]
+    assert 'RequestedToolDetails:' in test_temp_prompts[1]
+    assert 'latitude_deg' in test_temp_prompts[1] and 'capture_photo output fields:' in test_temp_prompts[1]
+    assert 'inspect_image output fields:' not in test_temp_prompts[1]
+    assert test_temp_prompts[2].count('RequestedToolDetails:') == 1
+    test_temp_env.step.assert_called_once_with('{"name": "capture_photo", "input": "{}"}')
+    assert [event['status'] for event in test_temp_events].count('AWAITING_CONFIRMATION') == 1

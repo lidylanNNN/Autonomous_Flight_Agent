@@ -89,9 +89,9 @@ class RosEnv:
         descriptions = [
             (
                 'All actions: type=ROS2 service (rosllm_srvs/srv/AtomicAction). '
-                'input is a JSON object encoded as a string; input_schema below describes that object. '
+                'input is a JSON object encoded as a string; RequestedToolDetails supplies each input_schema on request. '
                 'All distances/altitudes/radii are in metres, duration_s in seconds. '
-                'goto uses local NED north/east; altitude is positive upward. '
+                'goto takes WGS84 latitude_deg/longitude_deg directly from map results; navigation converts to PX4 local metres. altitude_m is positive local height, not AMSL. '
                 'Only business arguments are allowed; no safety limits, authority, IDs or timeout. '
                 'prev_output carries the preceding action output unchanged; '
                 'flight services do not interpret it as arguments or authorization. '
@@ -103,7 +103,7 @@ class RosEnv:
                 'source (flight_atomic_action_server), '
                 'proposal_id/decision_id/execution_id (string or null), reason_codes (string array), '
                 'execution_status/failure_code/error_code (string or null), '
-                'verification (INCONCLUSIVE). Unproduced fields are null; reason_codes may be empty. '
+                'verification (INCONCLUSIVE), navigation (goto requested_target/local_target/reference/state_id, otherwise null). Unproduced fields are null; reason_codes may be empty. '
                 'success=true requires Safety APPROVE and execution SUCCEEDED; '
                 'false reports rejection, failure or service error. '
                 'INCONCLUSIVE is not verified task success.'
@@ -111,12 +111,10 @@ class RosEnv:
         ]
         for name in config['skills']:
             spec = get_atomic_action_spec(name)
-            descriptions.append(
-                f'{spec.name}: {spec.description} '
-                f'input_schema={json.dumps(spec.args_schema, ensure_ascii=False, sort_keys=True)}'
-            )
-            if spec.output_description:
-                descriptions.append(f'{spec.name} output fields: {spec.output_description}')
+            summary = spec.description.split('。', 1)[0]
+            if name == 'goto':
+                summary = summary.split('；', 1)[0]
+            descriptions.append(f'{spec.name}: {summary}。')
         return '\n'.join(descriptions)
 
     def step(self, behavior: str) -> tuple[Observation.Response, float, bool, dict[str, object]]:
@@ -152,13 +150,12 @@ class RosAgent:
         self._llm_client = node.create_client(LLM, 'call_llm')
         self._camera_client = node.create_client(Observation, 'get_camera_observation')
 
-    def get_action(self, human: str, obs: Observation.Response, previous_turn: dict | None = None,
-                   clarifications: list[dict[str, str]] | None = None) -> LLM.Response:
-        '''组合原目标、观察、执行报告及模型问答；观察失败时不调用模型。'''
+    def get_action(self, human: str, obs: Observation.Response, goal_history: list[dict[str, Any]] | None = None) -> LLM.Response:
+        '''组合原目标、当前观察和单目标历史；观察失败时不调用模型。'''
 
         if not obs.success:
             return LLM.Response(success=False, response='', info='OBSERVATION_UNAVAILABLE')
-        prompt = build_prompt(human, obs.observation, obs.source, self._action_library, previous_turn, clarifications, self._camera_parameters())
+        prompt = build_prompt(human, obs.observation, obs.source, self._action_library, goal_history, self._camera_parameters())
         response = cast(
             LLM.Response,
             _call_service(

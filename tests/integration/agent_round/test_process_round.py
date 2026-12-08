@@ -22,8 +22,8 @@ from vehicle.contracts.world_state_model import GlobalPosition, Vector3, WorldSt
 
 
 @pytest.mark.skipif(not os.environ.get('TEST_TEMP_CLEAN_INSTALL'), reason='需显式指定干净安装目录')
-def test_temp_installed_entrypoints_reject_disabled_actions(tmp_path: Path) -> None:
-    '''验证安装入口和跨进程发现；查询阶段拒绝固定飞行动作，不进入 Gate。'''
+def test_temp_installed_entrypoints_require_flight_confirmation(tmp_path: Path) -> None:
+    '''验证安装入口和跨进程发现；未确认的固定飞行动作不进入 Gate。'''
     test_temp_root = Path(__file__).resolve().parents[3]
     test_temp_install = Path(os.environ['TEST_TEMP_CLEAN_INSTALL']).resolve()
     test_temp_sources = {
@@ -108,14 +108,15 @@ def test_temp_installed_entrypoints_reject_disabled_actions(tmp_path: Path) -> N
             observations = tuple(TraceReplay(test_temp_run / 'agent.jsonl').iter_observation_records())
             reply, = TraceReplay(test_temp_run / 'agent.jsonl').iter_llm_response_records()
             assert reply.success and reply.info == 'MX_FIXED_BEHAVIOR: hold,rtl'
-            assert len(observations) == 2 and all(item.success for item in observations)
+            assert len(observations) == 1 and observations[0].success
             assert observations[0].observation in reply.prompt
             assert 'HumanInput: 执行固定两步' in reply.prompt
-            assert json.loads(observations[1].observation.splitlines()[-1])['flight_mode'] == 'AUTO_LOITER'
+            assert json.loads(observations[0].observation.splitlines()[-1])['flight_mode'] == 'AUTO_LOITER'
             assert not (test_temp_run / 'safety.jsonl').exists()
             test_temp_terminal = (test_temp_run / 'test_temp_agent.log').read_text()
-            assert test_temp_terminal.count('目标> ') == 2
-            assert 'ACTION_NOT_ENABLED_FOR_RESULT_LOOP' in test_temp_terminal
+            assert test_temp_terminal.count('目标> ') == 1
+            assert 'AWAITING_CONFIRMATION' in test_temp_terminal
+            assert 'SESSION_STOPPED' in test_temp_terminal
             assert 'EXECUTION_REQUESTED' not in test_temp_terminal
             for test_temp_role in ('flight', 'observation'):
                 test_temp_source = json.loads(

@@ -133,7 +133,7 @@ def test_temp_main_observes_before_human_input_then_reobserves_after_llm_failure
         assert 'one JSON object' in test_temp_format
         assert 'schema_version (integer 1), control, actions, message' in test_temp_format
         assert '1 to 16 actions in order' in test_temp_format
-        assert 'Only resolve_poi is enabled' in test_temp_format
+        assert 'Only capture_photo, goto, hold, inspect_image, land, resolve_poi, rtl, takeoff is enabled' in test_temp_format
         assert 'separate human confirmation' in test_temp_format
         assert 'Do not emit legacy JSON Lines' in test_temp_format
         assert 'state_id=state-21-1' in llm.test_temp_prompts[0]
@@ -144,13 +144,18 @@ def test_temp_main_observes_before_human_input_then_reobserves_after_llm_failure
         )[0]
         assert 'type=ROS2 service' in action_library
         assert 'JSON object encoded as a string' in action_library
-        assert 'altitude is positive upward' in action_library
+        assert 'altitude_m is positive local height, not AMSL' in action_library
         assert 'INCONCLUSIVE is not verified task success' in action_library
         for expected_output_field in (
             'source', 'proposal_id', 'decision_id', 'execution_id', 'reason_codes',
             'execution_status', 'failure_code', 'error_code', 'verification',
         ):
             assert expected_output_field in action_library
+        assert 'input_schema=' not in action_library
+        from agent.components.prompt_builder import describe_tools
+        action_library += '\n' + describe_tools([
+            'takeoff', 'goto', 'hold', 'rtl', 'land', 'capture_photo', 'inspect_image', 'resolve_poi',
+        ])
         test_temp_schemas = {
             line.split(':', 1)[0]: json.loads(line.split('input_schema=', 1)[1])
             for line in action_library.splitlines() if 'input_schema=' in line
@@ -158,7 +163,7 @@ def test_temp_main_observes_before_human_input_then_reobserves_after_llm_failure
         test_input_arguments = {
             'takeoff': {'target_altitude_m': 3.0},
             'goto': {
-                'north_m': 1.0, 'east_m': 2.0, 'altitude_m': 3.0,
+                'latitude_deg': 40.0, 'longitude_deg': -86.0, 'altitude_m': 3.0,
                 'acceptance_radius_m': 1.0,
             },
             'hold': {'duration_s': 1.0}, 'rtl': {}, 'land': {}, 'capture_photo': {},
@@ -194,8 +199,13 @@ def test_temp_main_observes_before_human_input_then_reobserves_after_llm_failure
                 assert input_schema['properties']['duration_s']['exclusiveMinimum'] == 0
                 assert HoldArgs().duration_s is None
                 assert 'V1 has no cancellation protocol' in action_library
-            assert input_schema == spec.args_schema
-            arguments = parse_skill_arguments(spec.name, test_input_arguments[spec.name.value])
+            if spec.name is SkillName.GOTO:
+                from vehicle.contracts.skill_model import GoToGeographicArgs
+                assert input_schema == GoToGeographicArgs.model_json_schema()
+                arguments = GoToGeographicArgs.model_validate(test_input_arguments[spec.name.value])
+            else:
+                assert input_schema == spec.args_schema
+                arguments = parse_skill_arguments(spec.name, test_input_arguments[spec.name.value])
             assert arguments.model_dump() == test_input_arguments[spec.name.value]
         replay = TraceReplay(trace_path)
         observations = tuple(replay.iter_observation_records())

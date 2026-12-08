@@ -8,7 +8,7 @@ from uuid import uuid4
 import rclpy
 
 from agent.adapters.ros2.agent_node import RosAgent, RosEnv
-from agent.workflows.human_session import run_session
+from agent.workflows.human_session import DEFAULT_MAX_DECISIONS, run_session
 from tracing import TraceRecorder
 
 
@@ -32,7 +32,7 @@ def main(
         agent = RosAgent(node, env.get_atomic_action_library(), recorder)
         run_session(env, agent, input_reader or input, is_running=rclpy.ok, logger=node.get_logger(),
                     record=recorder.record_agent_control,
-                    max_decisions=node.declare_parameter('max_decisions', 4).value)
+                    max_decisions=node.declare_parameter('max_decisions', DEFAULT_MAX_DECISIONS).value)
     finally:
         node.destroy_node()
         if owns_context and rclpy.ok():

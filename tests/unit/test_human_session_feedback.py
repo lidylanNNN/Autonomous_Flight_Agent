@@ -12,7 +12,7 @@ from agent.workflows.human_session import run_session
 @pytest.mark.parametrize(('test_input_case', 'expected_output_calls', 'expected_output_status'), [
     ('finish', 0, 'MODEL_FINISHED'), ('fail', 0, 'MODEL_FAILED'),
     ('wait', 0, 'USER_CANCELLED'), ('reject', 0, 'USER_REJECTED'),
-    ('eof', 0, 'SESSION_STOPPED'), ('loop', 4, 'DECISION_LIMIT_REACHED'),
+    ('eof', 0, 'SESSION_STOPPED'), ('loop', 12, 'DECISION_LIMIT_REACHED'),
     ('tool_failure', 1, 'GOAL_FAILED'), ('invalid_report', 1, 'GOAL_FAILED'),
     ('step_error', 1, 'GOAL_FAILED'), ('observation_failure', 0, 'GOAL_FAILED'),
     ('decision_error', 0, 'GOAL_FAILED'), ('model_failed', 0, 'GOAL_FAILED'),
@@ -40,11 +40,10 @@ def test_temp_goal_control(test_input_case: str, expected_output_calls: int,
             raise OSError('test_temp_record_failed')
         test_temp_events.append(json.loads(json.dumps(event)))
 
-    def test_temp_decide(human: str, observation: object, previous_turn: dict | None,
-                         clarifications: list | None = None) -> SimpleNamespace:
+    def test_temp_decide(human: str, observation: object, goal_history: list) -> SimpleNamespace:
         '''固定控制结果；不模拟真实模型推理。'''
         assert human == 'test_temp_goal'
-        test_temp_contexts.append(previous_turn)
+        test_temp_contexts.append(json.loads(json.dumps(goal_history)))
         if test_input_case == 'decision_error':
             raise RuntimeError('test_temp_unavailable')
         if test_input_case == 'model_failed':
@@ -85,16 +84,18 @@ def test_temp_goal_control(test_input_case: str, expected_output_calls: int,
         run_session(test_temp_env, test_temp_agent, test_temp_read_input,
                     is_running=lambda: True, logger=test_temp_logger, record=test_temp_record)
         assert test_temp_events[-1]['status'] == expected_output_status
+        assert test_temp_events[-1]['goal_outcome'] == ('MODEL_COMPLETED' if expected_output_status == 'MODEL_FINISHED' else 'ABORTED')
     assert test_temp_env.step.call_count == expected_output_calls
-    assert test_temp_contexts[0] is None
-    for previous_turn in test_temp_contexts[1:]:
-        assert previous_turn['execution_result'] == test_input_report
+    assert test_temp_contexts[0] == []
+    for index, history in enumerate(test_temp_contexts[1:], 1):
+        reports = [entry['content'] for entry in history if entry['kind'] == 'execution_result']
+        assert reports == [test_input_report] * index
     if test_input_case == 'two_rounds':
         assert len(test_temp_contexts) == 3
         assert len({e['task_id'] for e in test_temp_events if e['status'] == 'USER_CONFIRMED'}) == 2
 
 
-@pytest.mark.parametrize('test_input_limit', [0, 5, True])
+@pytest.mark.parametrize('test_input_limit', [0, 13, True])
 def test_temp_reject_invalid_limit(test_input_limit: int) -> None:
     '''非法次数上限在观察、模型请求及任何动作之前被拒绝。'''
     test_temp_env, test_temp_agent = Mock(), Mock()
