@@ -123,7 +123,7 @@ tests/                 unit、contract、ros、integration、sitl、operator_ui
 
 ## 4. ROS-LLM 对齐的目标调用链
 
-当前主入口仍创建 RosEnv 和 RosAgent，由 run_session 调用二者。用户给出目标后，模型返回控制指令及一轮动作列表；主循环展示完整列表，用户确认后重新观察，再通过 RosEnv.step() 调用执行器。整组成功后，主循环把原始报告和新观察交给模型；新一轮列表必须再次确认。执行器不自行请求模型，RosEnv 不调用 RosAgent，也不在每个原子动作后重规划。
+当前主入口仍创建 RosEnv 和 RosAgent，由 run_session 调用二者。用户给出目标后，模型返回控制指令及一轮动作列表；主循环展示完整列表，用户确认后重新观察，再通过 RosEnv.step() 调用执行器。主循环保存完整原始报告，继续规划时将报告的业务字段和新观察交给模型；新一轮列表必须再次确认。执行器不自行请求模型，RosEnv 不调用 RosAgent，也不在每个原子动作后重规划。
 
 模型缺少信息时可直接返回 WAIT_USER，由主循环展示模型原问题并等待回答；原目标和执行报告继续保留，回答随下一次请求交回模型。问题关联和恢复规则只在控制契约定义。
 
@@ -133,9 +133,9 @@ tests/                 unit、contract、ros、integration、sitl、operator_ui
 
 ### 人工轮间反馈
 
-主循环只保留当前目标下最近一次任务的执行报告，不恢复跨进程历史，不混入前一个目标的结果。首次 prompt 无历史段；同一目标下再次规划时追加 PreviousTurnResult，包含 human_input（原始目标）、requested_behavior（请求列表）、execution_result（经过既有校验的报告）及 error_code（当前有效报告为 null）。工具 output 字符串完整保留；既有输入长度限制继续生效，不静默截断。
+主循环按[控制契约](contracts/agent_decision.md#单目标上下文与结束边界)持有当前目标的按序历史，保留模型、用户及工具交互，后续任务不覆盖先前查询。LLM 返回 FINISH 是正常结束；取消、错误或运行限制是中止。新目标创建空上下文，不恢复跨进程历史，原始报告不静默截断。
 
-`RosEnv.step()` --info.execution_result(有效报告或 None)--> `run_session()`；`run_session()` --previous_turn(最近一轮反馈)--> `RosAgent.get_action()`；`RosAgent.get_action()` --历史反馈与当前观察、目标--> `build_prompt()`。报告来自本轮返回值，不扫描文件；落盘失败仍可传递有效报告，但要明确显示保存失败。失败或无效报告停止当前目标，不能拿旧成功继续规划。
+`RosEnv.step()` --info.execution_result(有效报告或 None)--> `run_session()`；`run_session()` --goal_history(当前目标按序交互快照)--> `RosAgent.get_action()`；`RosAgent.get_action()` --历史、当前观察和目标--> `build_prompt()`。报告取自本次返回值，不扫描文件；失败和无效报告仍按原规则停止。
 
 请求列表只是计划，只有实际步骤结果是执行证据；未调用动作不算完成，工具成功不等于目标已验证。历史反馈不是当前观察、指令或授权。用户确认与每轮控制规则只在[控制契约](contracts/agent_decision.md)定义。
 
@@ -213,7 +213,7 @@ V1 不建立任务 ID 或任务会话。飞行动作服务以 `--safety-json` �
 
 **目标命名决定**：Agent 对象统一叫 `RosAgent`；对外动作统一叫 `AtomicAction`。当前内部模型 `ApprovedSkillCommand` 目标改名为 `flight_agent.contracts.AtomicAction`，表示 Safety 批准后的单次动作执行凭证；ROS 服务 `rosllm_srvs/srv/AtomicAction` 接收尚未审查的动作请求。两者同名但属于不同模块和信任边界，不得互换或因改名取消审批。MX-4 调用流沿用当前模型名；后续改名须经契约评审并同步代码、导出、测试和测评数据。
 
-目标 V1 每次飞行动作至少关联提案、决策、执行 ID 及完成判定使用的状态证据；Trace 按这些关联信息重建动作因果链，不引入任务 ID。字段变动先审核契约和现有数据集，不以重命名作为功能完成证据。世界坐标、Home、NED/ENU 的实际映射以 `WorldState`、PX4 适配器和对应契约测试为准；不在规格中虚构未接入的状态来源。
+目标 V1 每次飞行动作至少关联提案、决策、执行 ID 及完成判定使用的状态证据；Trace 按这些关联信息重建动作因果链，不引入任务 ID。字段变动先审核契约和现有数据集，不以重命名作为功能完成证据。公开 goto 接收 WGS84 经纬度，由飞行适配层按 PX4 局部参考确定性转换；详细接口见[地理目标导航](contracts/tools_contract.md#地理目标导航2026-12-05-修订)。世界坐标、Home、NED/ENU 的实际映射以 `WorldState`、PX4 适配器和对应契约测试为准；不在规格中虚构未接入的状态来源。
 
 ## 7. 阶段与验收
 

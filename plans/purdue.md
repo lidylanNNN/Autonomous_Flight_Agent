@@ -538,3 +538,17 @@ ROS_DOMAIN_ID=99 ROS_LOG_DIR="$PWD/artifacts/purdue/camera_parameters_01/ros_log
 **150 passed, 3 skipped**，82.47 秒。既有无相机入口、拍照及检测故障回归保留通过；跳过专用付费模型及干净安装用例。Ruff 通过，mypy 对 camera/components、camera/workflows、agent/components、agent/workflows 共 13 个文件通过；首次 mypy 命令误用点号作为路径造成重复 __main__，改为目录路径后通过，没有改业务代码规避错误。
 
 [实际 prompt 的相机参数及结果](../artifacts/purdue/camera_parameters_01/test_temp_result.json)和[完整回归日志](../artifacts/purdue/camera_parameters_01/test_temp_pytest.log)保留。已重建 autonomous_flight_agent 并逐字节核对四个变动生产文件与安装副本一致。未改拍照/检测输出格式、地图或飞行允许范围，没有 API、仿真、飞行或 HOG 改动。前轮未提交改动保留，本批未提交。
+
+
+## 远起点试跑（2026-12-05，用户要求）
+
+目标：避免在目标楼旁起飞就能拍到屋顶，检查真实导航距离。仅将 `configs/purdue/resources.json` 的 ENU 出生点由 `(-240,-275,0.2)` 改为 `(-190,-240,0.2)`，朝向保持原值；不改地图、配准或 Safety。回滚恢复原出生点并重启仿真。
+
+离线初查：目标代表点距离约 88 米，建筑网格二维投影最近距离约 65 米。检查只覆盖冻结建筑网格，不等于动态避障或完整飞行安全证明。候选检查保存在 `artifacts/purdue/far_spawn_01/test_temp_candidates.json`。本轮模型原始规划不注入预设航点。
+
+
+结果：6 项资源准备回归通过，正式准备脚本返回新出生点；真实 Gazebo 中飞机 x=-190、y=-240，PX4 全部记录均为落地、未解锁。保留[实际位置](../artifacts/purdue/far_spawn_01/test_temp_initial_pose.txt)、[地面画面](../artifacts/purdue/far_spawn_01/test_temp_ground_view.jpg)及[汇总](../artifacts/purdue/far_spawn_01/test_temp_result.json)。
+
+正式 UI、真实模型与地图进行了两条目标尝试，共 7 次模型请求。第一条把 UNIV 填入 area，未命中后重复追问，测试侧取消。第二条明确校园信息后正确查询到唯一地点，但又重复按 ID 查询，第四次决策仅提出起飞；测试侧拒绝该列表，避免无后续决策额度时升空。没有执行起飞、导航、拍照或返航，不能报告远距离任务通过。查询问题及逐次原始 prompt/response 均保留，本批未修改 Agent 规划或增加额度。
+
+测试准备将 MPC_XY_VEL_MAX 临时由 12 降到 3 m/s，地面试跑结束后恢复 12；Safety 始终不变。实际新增模型费用 0.03193584 元，累计账本 0.24293032 元、无 pending，未重置预算。下一步需处理模型重复查询及动作列表安排；不扩建搜索模块。本批未提交或推送。
