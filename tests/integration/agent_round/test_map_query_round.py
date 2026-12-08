@@ -146,8 +146,10 @@ def test_temp_catalog_through_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         assert len(test_temp_calls) == (expected_output_round_cnt * 2 if expected_output_success else 1)
         assert all(f'HumanInput: {test_input_human}' in p for p in test_temp_prompts)
         assert 'GoalHistory' not in test_temp_prompts[0]
-        assert get_atomic_action_spec('resolve_poi').description in test_temp_prompts[0]
-        assert 'resolve_poi output fields:' in test_temp_prompts[0]
+        description = get_atomic_action_spec('resolve_poi').description
+        assert f"resolve_poi: {description.split('。', 1)[0]}。" in test_temp_prompts[0]
+        assert description not in test_temp_prompts[0]
+        assert 'resolve_poi output fields:' not in test_temp_prompts[0]
         test_temp_reports = [json.loads(p.read_text()) for p in (tmp_path / 'behavior_results').glob('*.json')]
         assert len(test_temp_reports) == expected_output_round_cnt
         for result in test_temp_reports:
