@@ -35,6 +35,13 @@ class GlobalPosition(BaseModel):
     altitude_amsl_m: float
 
 
+class LocalPositionReference(GlobalPosition):
+    '''PX4 局部坐标系的地理参考及水平重置版本，不是 Home。'''
+
+    reference_timestamp_us: int = Field(gt=0)
+    xy_reset_counter: int = Field(ge=0)
+
+
 class FreshnessLevel(StrEnum):
     '''周期报文的新鲜度等级，阈值只在此处定义。'''
 
@@ -128,6 +135,7 @@ class WorldState(BaseModel):
     home_valid: bool = False
     home_position_wgs84: GlobalPosition | None = None
     home_position_ned_m: Vector3 | None = None
+    local_position_reference: LocalPositionReference | None = None
     failsafe_active: bool = False
     link_healthy: bool = False
     last_command_ack: str | None = None

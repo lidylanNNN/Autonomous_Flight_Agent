@@ -339,3 +339,44 @@ def test_timed_out_goto_hands_over_before_stopping_target_stream() -> None:
         assert offboard_adapter.active is False
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('test_input_ack', [Px4CommandAckStatus.ACCEPTED, Px4CommandAckStatus.REJECTED, 'test_temp_exception'])
+@pytest.mark.parametrize('test_input_stage', ['before_start', 'before_start_active', 'after_stream', 'while_waiting'])
+def test_temp_navigation_reference_change_stops_target(test_input_stage: str, test_input_ack: Px4CommandAckStatus | str) -> None:
+    '''批准后参考重置，未开始则零发布，开始后通过原 Loiter 交还机制停止旧目标。'''
+    from vehicle.contracts.world_state_model import LocalPositionReference
+
+    async def test_temp_scenario() -> None:
+        '''只替换状态序列和 PX4 传输，保留真实后端的参考核对与停止逻辑。'''
+        reference = LocalPositionReference(latitude_deg=40, longitude_deg=-86,
+            altitude_amsl_m=0, reference_timestamp_us=1, xy_reset_counter=0)
+        start = make_state('test_temp_start', armed=True, landed=False, flight_mode='OFFBOARD',
+            local_position_reference=reference)
+        changed = start.model_copy(update={'local_position_reference': reference.model_copy(update={'xy_reset_counter': 1})})
+        states = {'before_start': [changed], 'before_start_active': [changed], 'after_stream': [start, changed],
+                  'while_waiting': [start, start, changed]}[test_input_stage]
+        executor = ScriptedPlanExecutor(test_input_ack)
+        if test_input_ack == 'test_temp_exception':
+            from unittest.mock import AsyncMock
+            executor.execute = AsyncMock(side_effect=OSError('test_temp_handover_failed'))
+        offboard_adapter = RecordingOffboardSetpointAdapter()
+        offboard_adapter.active = test_input_stage == 'before_start_active'
+        backend = Px4Ros2FlightExecutionBackend(StateSequence(states), executor, offboard_adapter,
+            poll_interval_s=0, offboard_warmup_s=0)
+        command = make_command('goto', arguments={'north_m': 10, 'east_m': 5,
+            'altitude_m': 20, 'acceptance_radius_m': 1}).model_copy(update={'navigation_reference': reference})
+        if test_input_ack == 'test_temp_exception' and test_input_stage != 'before_start':
+            with pytest.raises(OSError, match='test_temp_handover_failed'):
+                await backend.execute(command)
+        else:
+            result = await backend.execute(command)
+            assert result.failure_code == 'LOCAL_REFERENCE_CHANGED'
+        assert not offboard_adapter.active
+        assert len(offboard_adapter.targets) == int(test_input_stage in {'after_stream', 'while_waiting'})
+        if test_input_ack == 'test_temp_exception':
+            assert executor.execute.await_count == int(test_input_stage != 'before_start')
+        else:
+            assert len(executor.plans) == int(test_input_stage != 'before_start')
+
+    asyncio.run(test_temp_scenario())

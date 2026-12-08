@@ -8,6 +8,7 @@ import re
 import time
 import unicodedata
 from datetime import datetime
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
@@ -27,11 +28,12 @@ class Catalog:
         if path.with_suffix('.sha256').read_text().strip() != self.sha256:
             raise ValueError('CATALOG_HASH_MISMATCH')
         data = _object(json.loads(raw, object_pairs_hook=_unique_object))
-        if (set(data) != {'schema_version', 'matching_version', 'bounds', 'sources', 'places'}
+        if (set(data) != {'schema_version', 'matching_version', 'area_names', 'bounds', 'sources', 'places'}
                 or type(data['schema_version']) is not int or data['schema_version'] != 1
-                or type(data['matching_version']) is not int or data['matching_version'] != 1
+                or type(data['matching_version']) is not int or data['matching_version'] != 2
                 or not isinstance(data['places'], list) or not isinstance(data['sources'], list)):
             raise ValueError('INVALID_CATALOG_SCHEMA')
+        self._area_names = _names(data['area_names'])
         bounds = data['bounds']
         if bounds is not None:
             bounds = _object(bounds)
@@ -57,7 +59,7 @@ class Catalog:
         identifiers: set[str] = set()
         for place in data['places']:
             place = _object(place)
-            if set(place) != _FIELDS | {'names', 'source_index'}:
+            if set(place) != _FIELDS | {'names', 'search_aliases', 'source_index'}:
                 raise ValueError('INVALID_PLACE_FIELDS')
             match = re.fullmatch(r'osm:(node|way|relation):([1-9][0-9]*)', place['place_id'])
             if match is None or place['place_id'] in identifiers:
@@ -70,6 +72,7 @@ class Catalog:
                     or any(not isinstance(name, str) or not normalize(name) for name in place['names'])
                     or not isinstance(place['name'], str) or place['name'] not in place['names']):
                 raise ValueError('INVALID_PLACE_NAMES')
+            _names(place['search_aliases'])
             if (type(place['source_index']) is not int
                     or not 0 <= place['source_index'] < len(data['sources'])):
                 raise ValueError('MISSING_PLACE_SOURCE')
@@ -86,50 +89,102 @@ class Catalog:
         self.place_cnt = len(self._places)
 
     def resolve(self, text: str) -> dict[str, Any]:
-        '''仅按有效名称匹配；1 秒预算包含输入校验，截止时不返回成功。'''
+        '''查询常用名称或确认后的 ID；近似命中只返回待确认候选。'''
         started = time.monotonic()
-        query: str | None = None
+        query = place_id = area = None
         try:
             value = _object(json.loads(text, object_pairs_hook=_unique_object))
-            if set(value) != {'query'} or not isinstance(value['query'], str):
+            if (set(value) - {'query', 'place_id', 'area'}
+                    or len(set(value) & {'query', 'place_id'}) != 1):
                 raise ValueError('INVALID_INPUT')
-            normalized = normalize(value['query'])
-            if not 1 <= len(normalized) <= 80:
-                raise ValueError('INVALID_INPUT')
-            query = value['query']
+            for item in value.values():
+                if not isinstance(item, str) or not 1 <= len(normalize(item)) <= 80:
+                    raise ValueError('INVALID_INPUT')
+            query, place_id, area = value.get('query'), value.get('place_id'), value.get('area')
         except (ValueError, TypeError):
             return self.result(None, 'ERROR', [], 'INVALID_INPUT')
         try:
             candidates = []
+            strong = []
+            variants = {normalize(query)} if query is not None else set()
+            for region in self._area_names:
+                normalized_area = normalize(region)
+                for name in tuple(variants):
+                    for prefix in ((normalized_area + ' ',) if normalized_area.isascii()
+                                   else (normalized_area + '的', normalized_area)):
+                        if name.startswith(prefix):
+                            variants.add(name[len(prefix):].strip())
+                    if name.endswith(' ' + normalized_area):
+                        variants.add(name[:-len(normalized_area)].strip())
+            variants.discard('')
+            area_matches = area is None or normalize(area) in {normalize(a) for a in self._area_names}
             for place in self._places:
                 if time.monotonic() - started >= 1.0:
-                    return self.result(query, 'ERROR', [], 'QUERY_TIMEOUT')
-                names = [name for name in place['names'] if normalize(name) == normalized]
+                    return self.result(query, 'ERROR', [], 'QUERY_TIMEOUT', place_id, area)
+                if not area_matches:
+                    continue
+                method, names = _match(place, variants, place_id)
                 if names:
-                    candidates.append({key: place[key] for key in _FIELDS} | {'matched_names': names})
+                    candidate = {key: place[key] for key in _FIELDS} | {
+                        'matched_names': names, 'match_method': method}
+                    (strong if method in {'name', 'short_name', 'place_id'} else candidates).append(candidate)
             if time.monotonic() - started >= 1.0:
-                return self.result(query, 'ERROR', [], 'QUERY_TIMEOUT')
-            status = 'UNIQUE' if len(candidates) == 1 else 'AMBIGUOUS' if candidates else 'NOT_FOUND'
-            return self.result(query, status, candidates)
-        except Exception:  # noqa: BLE001 -- 查询异常须保留故障语义，不能返回未找到
-            return self.result(query, 'ERROR', [], 'SERVICE_ERROR')
+                return self.result(query, 'ERROR', [], 'QUERY_TIMEOUT', place_id, area)
+            status = 'UNIQUE' if len(strong) == 1 else 'AMBIGUOUS' if strong or candidates else 'NOT_FOUND'
+            return self.result(query, status, strong or candidates, None, place_id, area)
+        except Exception:  # noqa: BLE001 -- 查询异常保留故障语义
+            return self.result(query, 'ERROR', [], 'SERVICE_ERROR', place_id, area)
 
     def result(self, query: str | None, status: str, candidates: list[dict[str, Any]],
-               error_code: str | None = None) -> dict[str, Any]:
+               error_code: str | None = None, place_id: str | None = None,
+               area: str | None = None) -> dict[str, Any]:
         '''生成统一业务输出；状态通过字段判断，不解析 message。'''
-        return {'schema_version': 1, 'source': 'resolve_poi_server', 'query': query,
+        return {'schema_version': 1, 'matching_version': 2, 'requested_place_id': place_id,
+                'area': area, 'source': 'resolve_poi_server', 'query': query,
                 'status': status, 'catalog_sha256': self.sha256, 'attribution': ATTRIBUTION,
                 'license_url': LICENSE_URL, 'candidates': candidates, 'candidate_cnt': len(candidates),
                 'error_code': error_code, 'message': error_code or {
                     'UNIQUE': '当前目录中找到唯一候选，不代表飞行批准。',
-                    'AMBIGUOUS': '当前目录中存在同名候选，需要进一步确认。',
+                    'AMBIGUOUS': '找到待确认候选，请根据名称和区域向用户确认。',
                     'NOT_FOUND': '当前本地目录中未找到该名称，不代表现实中不存在。',
                 }.get(status, '查询未完成。')}
 
 
 def normalize(text: str) -> str:
-    '''按已评审规则归一化名称，不进行模糊匹配或翻译。'''
+    '''统一字符、大小写和空白，保留原始名称供结果追溯。'''
     return ' '.join(unicodedata.normalize('NFKC', text).split()).casefold()
+
+
+def _names(value: Any) -> list[str]:
+    '''校验人工维护的区域和检索词；不接受空词或非文本。'''
+    if not isinstance(value, list) or any(not isinstance(v, str) or not normalize(v) for v in value):
+        raise ValueError('INVALID_SEARCH_NAMES')
+    return value
+
+
+def _match(place: dict[str, Any], variants: set[str], place_id: str | None) -> tuple[str, list[str]]:
+    '''明确名称优先；部分、近似及项目检索词只能作为候选。'''
+    if place_id is not None:
+        return ('place_id', [place['name']]) if place['place_id'] == place_id else ('', [])
+    for name in place['names']:
+        normalized = normalize(name)
+        if normalized in variants:
+            return 'name', [name]
+        shortened = re.fullmatch(r'(.+?)\s*\(([^()]+)\)', normalized)
+        if shortened and variants & {shortened[1].strip(), shortened[2].strip()}:
+            return 'short_name', [name]
+    for name in place['search_aliases']:
+        if normalize(name) in variants:
+            return 'search_alias', [name]
+    for name in place['names']:
+        normalized = normalize(name)
+        for query in sorted(variants):
+            if len(query) >= 2 and query in normalized:
+                return 'partial', [name]
+            if (len(query) >= 4 and len(query.split()) == len(normalized.split())
+                    and SequenceMatcher(None, query, normalized).ratio() >= .86):
+                return 'similar', [name]
+    return '', []
 
 
 def _object(value: Any) -> dict[str, Any]:

@@ -1,9 +1,9 @@
 # 本地地点目录
 
-格式、严格全名匹配及返回语义以[工具契约](../../contracts/tools_contract.md#resolve_poi)为准。目录由服务启动时的 `--catalog` 选择，运行时不联网搜索。
+格式、名称检索及返回语义以[工具契约](../../contracts/tools_contract.md#resolve_poi)为准。目录由服务启动时的 `--catalog` 选择，运行时不联网搜索。
 
 - `places.json`：默认空目录，保留原场景的未命中行为。
-- `purdue_places.json`：普渡校园已核对的单建筑摘录，仅包含 OSM 原名 `University Hall (UNIV)`；没有新增简称或中文别名。
+- `purdue_places.json`：普渡校园已核对的单建筑摘录，保留 OSM 原名 `University Hall (UNIV)`；支持从原名提取 `University Hall` 和 `UNIV`。项目维护中文检索词“大学礼堂、大学会堂”，只作为待确认候选，不声称它们是 OSM 官方中文名称。`area_names` 是项目维护的校园检索上下文，不扩展已核对的建筑范围。
 - 每份目录旁侧的同名 `.sha256` 校验目录原始字节。
 
 ## 校园来源

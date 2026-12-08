@@ -23,7 +23,7 @@ from vehicle.contracts.skill_model import (
     SkillName,
     SkillResult,
 )
-from vehicle.contracts.world_state_model import GlobalPosition, Vector3, WorldState
+from vehicle.contracts.world_state_model import GlobalPosition, LocalPositionReference, Vector3, WorldState
 from vehicle.entrypoints.flight_action_service import build_flight_atomic_action_server, main
 
 
@@ -35,7 +35,7 @@ def action_arguments(service_name: str) -> dict[str, float]:
         'rtl': {},
         'land': {},
         'goto': {
-            'north_m': 1.0, 'east_m': 2.0,
+            'latitude_deg': .00001, 'longitude_deg': .00002,
             'altitude_m': 10.0, 'acceptance_radius_m': 1.0,
         },
     }[service_name]
@@ -45,6 +45,7 @@ class RecordingBackend:
     def __init__(self) -> None:
         self.executions = 0
         self.state = WorldState(
+            local_position_reference=LocalPositionReference(latitude_deg=0, longitude_deg=0, altitude_amsl_m=0, reference_timestamp_us=1, xy_reset_counter=0),
             state_id='state-hold',
             source_timestamp_us=1,
             received_at=datetime.now(UTC),
@@ -138,8 +139,11 @@ def test_action_ros_service_rejects_unknown_authority_and_records_trace(
         )
         assert invalid_fields is not None
         assert invalid_fields.success is False
-        assert 'INVALID_SCHEMA' in json.loads(invalid_fields.output)['reason_codes']
-        assert len(trace_path.read_text().splitlines()) == 2
+        if service_name == 'goto':
+            assert json.loads(invalid_fields.output)['error_code'] == 'INVALID_INPUT'
+        else:
+            assert 'INVALID_SCHEMA' in json.loads(invalid_fields.output)['reason_codes']
+        assert len(trace_path.read_text().splitlines()) == (1 if service_name == 'goto' else 2)
 
         invalid_inputs = (
             [
@@ -159,7 +163,8 @@ def test_action_ros_service_rejects_unknown_authority_and_records_trace(
         )
         if service_name == 'goto':
             arguments = action_arguments(service_name)
-            invalid_inputs = [('{}', None), ('[]', 'INVALID_INPUT'), ('{', 'INVALID_INPUT')]
+            invalid_inputs = [('{}', None), ('[]', 'INVALID_INPUT'), ('{', 'INVALID_INPUT'),
+                ('{"north_m":1,"east_m":2,"altitude_m":10,"acceptance_radius_m":1}', 'INVALID_INPUT')]
             for field in arguments:
                 invalid_inputs.append((json.dumps({k: v for k, v in arguments.items() if k != field}), None))
             for changes in [
@@ -173,7 +178,9 @@ def test_action_ros_service_rejects_unknown_authority_and_records_trace(
                 ('{"target_altitude_m":10}', None), ('{"skill_name":"land"}', None),
                 ('[]', 'INVALID_INPUT'), ('{', 'INVALID_INPUT'),
             ]
-        trace_count = 2
+        if service_name == 'goto':
+            invalid_inputs = [(payload, 'INVALID_INPUT') for payload, _ in invalid_inputs]
+        trace_count = 1 if service_name == 'goto' else 2
         for payload, error_code in invalid_inputs:
             invalid = client.call(
                 AtomicAction.Request(input=payload, prev_output=''), timeout_sec=2.0,
@@ -190,7 +197,7 @@ def test_action_ros_service_rejects_unknown_authority_and_records_trace(
             assert len(trace_path.read_text().splitlines()) == trace_count
         if service_name == 'goto':
             rejected = client.call(AtomicAction.Request(
-                input=json.dumps(action_arguments(service_name) | {'north_m': 200.0}),
+                input=json.dumps(action_arguments(service_name) | {'latitude_deg': .002}),
                 prev_output='',
             ), timeout_sec=2.0)
             assert rejected is not None and not rejected.success
@@ -253,7 +260,7 @@ def test_ros_main_default_authority_and_startup_notice(
         'gate_state_error', 'execution_error',
         'execution_timeout', 'result_trace_failure', 'error_trace_failure',
     ]
-] + [('rtl', 'home_unavailable'), ('land', 'already_landed'), ('land', 'invalid_position')])
+] + [('rtl', 'home_unavailable'), ('land', 'already_landed'), ('land', 'invalid_position'), ('goto', 'reference_missing'), ('goto', 'stale_state')])
 def test_action_execution_identity_requires_recorded_approval(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, service_name: str, outcome: str,
 ) -> None:
@@ -274,6 +281,7 @@ def test_action_execution_identity_requires_recorded_approval(
         'home_unavailable': 'HOME_REFERENCE_UNAVAILABLE',
         'already_landed': 'INVALID_COMMAND_SEQUENCE',
         'invalid_position': 'INVALID_VEHICLE_STATE',
+        'stale_state': 'STALE_STATE',
     }.get(outcome)
     example = Path(__file__).resolve().parents[3] / 'configs/flight_safety.example.json'
     state = RecordingBackend().state.model_copy(update={
@@ -285,6 +293,10 @@ def test_action_execution_identity_requires_recorded_approval(
         'position_ned_m': Vector3(x=0.0, y=0.0, z=0.0 if service_name == 'takeoff' else -2.0),
         'home_position_wgs84': GlobalPosition(latitude_deg=47.0, longitude_deg=8.0, altitude_amsl_m=500.0),
     })
+    if outcome == 'reference_missing':
+        state = state.model_copy(update={'local_position_reference': None})
+    if outcome == 'stale_state':
+        state = state.model_copy(update={'state_age_ms': 100000})
     backend = MockFlightExecutionBackend(state)
     if state_fails:
         reads = [OSError('state unavailable')]
@@ -344,7 +356,12 @@ def test_action_execution_identity_requires_recorded_approval(
         assert response is not None
         output = json.loads(response.output)
         replay = TraceReplay(trace_path)
-        if trace_fails or state_fails or rejection_reason is not None:
+        if outcome == 'reference_missing':
+            assert not response.success and output['error_code'] == 'LOCAL_REFERENCE_UNAVAILABLE'
+            assert output['decision_id'] is None and output['execution_id'] is None
+            execute.assert_not_called()
+            assert not trace_path.exists()
+        elif trace_fails or state_fails or rejection_reason is not None:
             assert not response.success
             assert output['error_code'] == ('SERVICE_ERROR' if trace_fails or state_fails else None)
             if rejection_reason is not None:
@@ -390,7 +407,13 @@ def test_action_execution_identity_requires_recorded_approval(
             execute.assert_awaited_once()
             command = execute.call_args.args[0]
             assert command.skill_name is SkillName(service_name)
-            assert command.arguments.model_dump() == action_arguments(service_name)
+            if service_name == 'goto':
+                assert command.arguments.model_dump() == output['navigation']['local_target']
+                assert command.arguments.north_m == pytest.approx(1.111949266, abs=1e-6)
+                assert command.arguments.east_m == pytest.approx(2.223898533, abs=1e-6)
+                assert command.navigation_reference == state.local_position_reference
+            else:
+                assert command.arguments.model_dump() == action_arguments(service_name)
             assert output['execution_id'] == command.execution_id
             assert output['decision_id'] == command.decision_id
             assert output['proposal_id'] == command.proposal_id

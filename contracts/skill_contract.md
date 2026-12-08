@@ -11,7 +11,7 @@
 
 ## 参数
 
-参数和坐标约定统一见[公开请求](tools_contract.md#请求)。内部强类型模型的可执行定义见 [skill_model.py](../vehicle/contracts/skill_model.py)。内部 `HoldArgs` 仍保留持续到取消的历史语义，公开服务限制见工具定义；两者不能混用。Geofence、Authority 与当前状态审批由 Safety 负责。
+参数和坐标约定统一见[公开请求](tools_contract.md#请求)。内部强类型模型的可执行定义见 [skill_model.py](../vehicle/contracts/skill_model.py)。公开 goto 使用地理目标，内部 `GoToArgs` 仍是米制 NED；导航转换与参考绑定见[导航契约](tools_contract.md#地理目标导航2026-12-05-修订)。内部 `HoldArgs` 仍保留持续到取消的历史语义，公开服务限制见工具定义；两者不能混用。Geofence、Authority 与当前状态审批由 Safety 负责。
 
 ## 已批准命令
 
@@ -25,6 +25,7 @@ skill_name
 强类型 arguments
 timeout_s
 approved_state_id
+navigation_reference（地理导航命令绑定的局部参考，其他命令可为空）
 ```
 
 M3 调试脚本可直接构造该命令；这条显式调试路径不证明 Safety Gate 已覆盖所有执行入口。

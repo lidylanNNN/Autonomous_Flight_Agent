@@ -9,6 +9,7 @@ from typing import Any
 
 from vehicle.contracts.skill_model import (
     GoToArgs,
+    GoToGeographicArgs,
     HoldArgs,
     LandArgs,
     RTLArgs,
@@ -90,26 +91,34 @@ SKILL_REGISTRY: Mapping[SkillName, SkillSpec] = MappingProxyType(
 _ATOMIC_ACTION_SPECS = (
     *(AtomicActionSpec(
         name=spec.name.value,
-        description=spec.description,
-        args_schema=spec.args_schema,
+        description=(
+            '飞往地图候选的 WGS84 经纬度；latitude_deg/longitude_deg 直接使用查询结果，'
+            '不要自行换算 north/east。导航使用实际 PX4 局部参考转换为米制目标后经 Safety 批准。'
+            'altitude_m 为局部正高度，不是海拔；不保证自动选出屋顶视点。'
+            if spec.name is SkillName.GOTO else spec.description),
+        args_schema=GoToGeographicArgs.model_json_schema() if spec.name is SkillName.GOTO else spec.args_schema,
     ) for spec in _SKILL_SPECS),
     AtomicActionSpec(
         name='resolve_poi',
         description=(
-            '按名称查询独立地图模块的本地地点目录。只输入 query，不指定坐标或路径。 '
-            '目录按地点全名精确匹配，不做模糊搜索。query 保留用户提供的地点本名、括号和原语言；'
-            '不要把所在城市、机构或国家等上下文追加到地点名称，也不要自行翻译或扩写名称。 '
-            '唯一候选不代表飞行批准；未找到或存在同名候选时停止，不猜测坐标。'
+            '查询独立地图模块的本地地点目录，支持常用名称、简称及可选 area 区域上下文。'
+            '保留用户原意，不要求用户提供目录全名、括号编号或内部 ID。'
+            'AMBIGUOUS（即使一个候选）先用 WAIT_USER 展示候选并询问；'
+            '用户按序号或名称确认后，用候选 place_id 再查。NOT_FOUND 时询问有用的名称或区域线索，'
+            '说明目录覆盖有限；不反复要求精确全名，不猜坐标。UNIQUE 不代表飞行批准。'
         ),
         args_schema={
-            'type': 'object', 'properties': {'query': {'type': 'string'}},
-            'required': ['query'], 'additionalProperties': False,
+            'type': 'object', 'properties': {
+                'query': {'type': 'string'}, 'place_id': {'type': 'string'}, 'area': {'type': 'string'}},
+            'oneOf': [{'required': ['query'], 'not': {'required': ['place_id']}},
+                      {'required': ['place_id'], 'not': {'required': ['query']}}],
+            'additionalProperties': False,
         },
         output_description=(
             'source (resolve_poi_server), query, status, catalog_sha256, attribution, license_url, '
             'candidates, candidate_cnt, error_code, message. '
             'Only UNIQUE returns success=true. AMBIGUOUS and NOT_FOUND are business results, '
-            'ERROR is a query failure. Candidates contain place_id and WGS84 latitude_deg/longitude_deg; '
+            'ERROR is a query failure. Candidates contain match_method, matched_names, place_id and WGS84 latitude_deg/longitude_deg; '
             'unknown building_height_m and roof_geometry are null. Do not invent flight coordinates.'
         ),
     ),

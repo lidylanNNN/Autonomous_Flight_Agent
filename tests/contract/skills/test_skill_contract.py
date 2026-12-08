@@ -16,6 +16,7 @@ from vehicle.contracts.flight_execution_protocol import FlightExecutionBackendPr
 from vehicle.contracts.skill_model import (
     ApprovedSkillCommand,
     GoToArgs,
+    GoToGeographicArgs,
     HoldArgs,
     LandArgs,
     SkillExecutionStatus,
@@ -33,8 +34,8 @@ def test_temp_action_descriptions_preserve_flight_execution_boundary() -> None:
         action_spec = get_atomic_action_spec(spec.name.value)
         assert isinstance(action_spec, AtomicActionSpec)
         assert action_spec.name == spec.name.value
-        assert action_spec.description == spec.description
-        assert action_spec.args_schema == spec.args_schema
+        assert action_spec.description == spec.description if spec.name is not SkillName.GOTO else 'WGS84' in action_spec.description
+        assert action_spec.args_schema == (GoToGeographicArgs.model_json_schema() if spec.name is SkillName.GOTO else spec.args_schema)
         assert get_skill_spec(spec.name) is spec
     action_spec = get_atomic_action_spec('capture_photo')
     assert isinstance(action_spec, AtomicActionSpec)

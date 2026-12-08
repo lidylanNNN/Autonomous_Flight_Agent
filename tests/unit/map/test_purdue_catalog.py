@@ -38,9 +38,33 @@ def test_temp_purdue_matches_osm_excerpt() -> None:
 
 
 def test_temp_purdue_is_selected_explicitly() -> None:
-    '''新增校园目录不改变默认空目录，也不补造未核对名称或翻译。'''
+    '''新增校园目录不改变默认空目录，不把区域名或未知名称当作地点。'''
     catalog = Catalog(ROOT / 'map/config/purdue_places.json')
-    for test_input_query in ['University Hall', '普渡大学', 'test_temp_unknown_building']:
+    for test_input_query in ['普渡大学', 'test_temp_unknown_building']:
         result = catalog.resolve(json.dumps({'query': test_input_query}))
         assert result['status'] == 'NOT_FOUND' and result['candidates'] == []
     assert Catalog(ROOT / 'map/config/places.json').place_cnt == 0
+
+
+@pytest.mark.parametrize(('test_input_query', 'expected_output_status'), [
+    ('University Hall', 'UNIQUE'), ('UNIV', 'UNIQUE'), ('Purdue University Hall', 'UNIQUE'),
+    ('普渡大学的大学礼堂', 'AMBIGUOUS'), ('大学会堂', 'AMBIGUOUS'), ('Hall', 'AMBIGUOUS'),
+    ('University Hal (UNIV)', 'AMBIGUOUS'), ('London University Hall', 'NOT_FOUND'),
+])
+def test_temp_common_names(test_input_query: str, expected_output_status: str) -> None:
+    '''名称可简写；中文、部分或拼写近似词需确认，不把未知区域丢掉。'''
+    catalog = Catalog(ROOT / 'map/config/purdue_places.json')
+    result = catalog.resolve(json.dumps({'query': test_input_query}))
+    assert result['status'] == expected_output_status
+    if result['candidates']:
+        assert result['candidates'][0]['place_id'] == 'osm:way:158307901'
+
+
+def test_temp_select_candidate_and_area() -> None:
+    '''用户确认后按候选 ID 查原对象；区域不符或 ID 不存在不会误定位。'''
+    catalog = Catalog(ROOT / 'map/config/purdue_places.json')
+    result = catalog.resolve('{"query":"大学礼堂"}')
+    place_id = result['candidates'][0]['place_id']
+    assert catalog.resolve(json.dumps({'place_id': place_id, 'area': '普渡大学'}))['status'] == 'UNIQUE'
+    assert catalog.resolve(json.dumps({'place_id': place_id, 'area': 'London'}))['status'] == 'NOT_FOUND'
+    assert catalog.resolve('{"place_id":"osm:node:999"}')['status'] == 'NOT_FOUND'

@@ -8,6 +8,7 @@ from typing import Any
 
 from vehicle.contracts.world_state_model import (
     GlobalPosition,
+    LocalPositionReference,
     Vector3,
     WorldState,
     WorldStateFreshness,
@@ -66,6 +67,7 @@ class WorldStateAggregator:
     def __init__(self) -> None:
         '''初始化空状态聚合器；新鲜度由报文等级统一定义。'''
 
+        self._local_position_reference: LocalPositionReference | None = None
         self._position_ned: Vector3 | None = None
         self._velocity_ned: Vector3 | None = None
         self._source_timestamp_us = 0
@@ -105,6 +107,15 @@ class WorldStateAggregator:
         self._position_valid = bool(
             getattr(message, 'xy_valid', True) and getattr(message, 'z_valid', True)
         )
+        self._local_position_reference = None
+        if self._position_valid and getattr(message, 'xy_global', False) and getattr(message, 'z_global', False):
+            try:
+                self._local_position_reference = LocalPositionReference(
+                    latitude_deg=message.ref_lat, longitude_deg=message.ref_lon,
+                    altitude_amsl_m=message.ref_alt, reference_timestamp_us=message.ref_timestamp,
+                    xy_reset_counter=message.xy_reset_counter)
+            except (ValueError, AttributeError):
+                pass  # 参考无效时清空，不能沿用前一帧原点。
         self._update_source_timestamp(message.timestamp)
         self._mark_received('local_position', received_at)
 
@@ -266,6 +277,7 @@ class WorldStateAggregator:
             home_valid=self._home_valid,
             home_position_wgs84=self._home_position_wgs84,
             home_position_ned_m=self._home_position_ned_m,
+            local_position_reference=self._local_position_reference,
             failsafe_active=self._failsafe_active,
             link_healthy=link_healthy,
             last_command_ack=self._last_command_ack,

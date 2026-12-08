@@ -12,12 +12,12 @@ from map.components.catalog import Catalog
 @pytest.fixture
 def test_input_data() -> dict[str, Any]:
     '''构造带显式测试来源的目录，不作为真实 OSM 对象证据。'''
-    return {'schema_version': 1, 'matching_version': 1,
+    return {'schema_version': 1, 'matching_version': 2, 'area_names': ['test_temp_area'],
             'bounds': {'south': 37, 'north': 38, 'west': -123, 'east': -121},
             'sources': [{'source_url': 'https://example.invalid/test_temp_places.osm',
                          'fetched_at': '2026-12-02T00:00:00Z', 'sha256': '0' * 64}],
             'places': [{'place_id': 'osm:node:1', 'name': 'test_temp_building',
-                        'names': ['test_temp_building', '测试楼'], 'osm_version': 1,
+                        'names': ['test_temp_building', '测试楼'], 'search_aliases': ['试验楼'], 'osm_version': 1,
                         'source_url': 'https://www.openstreetmap.org/node/1',
                         'latitude_deg': 37.4, 'longitude_deg': -122.0,
                         'position_basis': 'osm_node', 'building_height_m': None,
@@ -54,7 +54,7 @@ def test_temp_exact_lookup(tmp_path: Path, test_input_data: dict,
     assert result['candidate_cnt'] == test_input_place_cnt
     assert result['error_code'] is None
     assert all(place['building_height_m'] is None for place in result['candidates'])
-    assert catalog.resolve('{"query":"test_temp"}')['status'] == 'NOT_FOUND'
+    assert catalog.resolve('{"query":"test_temp"}')['status'] == ('AMBIGUOUS' if test_input_place_cnt else 'NOT_FOUND')
     if test_input_place_cnt:
         assert catalog.resolve('{"query":"测试楼"}')['candidate_cnt'] == test_input_place_cnt
         assert catalog.resolve('{"query":"ＴＥＳＴ＿ＴＥＭＰ＿ＢＵＩＬＤＩＮＧ"}')['status'] == expected_output_status
@@ -63,7 +63,8 @@ def test_temp_exact_lookup(tmp_path: Path, test_input_data: dict,
 @pytest.mark.parametrize('test_input_request', [
     '[]', '{}', 'null', '{"query":true}', '{"query":" "}',
     '{"query":"测试楼","latitude_deg":37.4}', '{"query":"测试楼","query":"另一栋"}',
-    json.dumps({'query': 'x' * 81}),
+    json.dumps({'query': 'x' * 81}), '{"query":"测试楼","place_id":"osm:node:1"}',
+    '{"place_id":null}', '{"query":"测试楼","area":false}',
 ])
 def test_temp_invalid_input(tmp_path: Path, test_input_data: dict, test_input_request: str) -> None:
     '''拒绝缺失字段、非文本名称、超长输入、未知字段和重复字段。'''

@@ -78,7 +78,7 @@ Agent 开发负责人定义任务所需能力、参数与结果语义、调用�
 | 服务 | `input` 示例 | 参数要求 |
 |---|---|---|
 | `takeoff` | `{"target_altitude_m":10.0}` | `target_altitude_m`：必填正数高度，米，使用下文的高度约定 |
-| `goto` | `{"north_m":1.0,"east_m":2.0,"altitude_m":10.0,"acceptance_radius_m":1.0}` | 四个字段必填；`north_m/east_m` 是相对局部原点的北/东目标位置，不是相对当前位置的增量；高度和水平接受半径为正数，单位均为米 |
+| `goto` | `{"latitude_deg":40.42527,"longitude_deg":-86.91519,"altitude_m":10.0,"acceptance_radius_m":1.0}` | 四个字段必填；公开输入使用 WGS84 经纬度，导航转换为相对 PX4 局部原点的北/东米制目标位置，不是相对当前位置的增量；高度和水平接受半径为正数，单位均为米 |
 | `hold` | `{"duration_s":1.0}` | MX-4 服务要求 `duration_s` 为正数秒；现有 `HoldArgs` 允许省略或传 `null`，服务入口须额外拒绝这两种输入 |
 | `rtl` | `{}` | 无参数 |
 | `land` | `{}` | 无参数 |
@@ -102,6 +102,7 @@ Agent 开发负责人定义任务所需能力、参数与结果语义、调用�
 | `failure_code` | string 或 null | `SkillResult.failure_code` 的原始值 |
 | `error_code` | string 或 null | 服务入口或调用异常码 |
 | `verification` | string | 固定为 `INCONCLUSIVE` |
+| `navigation` | object 或 null | goto 转换证据，字段见[地理目标导航](#地理目标导航2026-12-05-修订)；其余情况 null |
 
 执行 ID 的生成顺序见 [Safety 契约](safety_contract.md#safety-decision)。拒绝和 Trace 写入失败时 `execution_id=null`；正常返回的执行结果提供其执行 ID。
 
@@ -111,6 +112,7 @@ Agent 开发负责人定义任务所需能力、参数与结果语义、调用�
 |---|---|---|---|
 | JSON 无法解析、解析结果不是对象 | `false` | `INVALID_INPUT` | 无决策、无执行 |
 | `hold` 缺少有效正数 `duration_s` | `false` | `INVALID_INPUT` | 无决策、无执行 |
+| goto 地理输入无效或参考原点不可用 | `false` | `INVALID_INPUT` 或 `LOCAL_REFERENCE_UNAVAILABLE` | 无审批、无执行，详细条件见导航契约 |
 | 其余参数违反 Skill 模型 | `false` | `null` | Gate 决策包含 `INVALID_SCHEMA` 原因码，可同时含其他检查原因；写入 Trace，不执行 |
 | Safety 拒绝 | `false` | `null` | 返回原始决策及原因码，不执行 |
 | Backend 返回非 `SUCCEEDED` 的 `SkillResult` | `false` | `null` | 返回执行状态与失败码 |
@@ -404,7 +406,7 @@ Agent 串联验证须证明实际消费本轮照片；完整任务验收还须�
 
 ### 名称匹配规则
 
-运行时只查询本地目录；名称来自原始 OSM 名称标签，别名须有原始标签或人工核对依据。目录制作不允许从模型输出补造地点，也不得为测试的特定指令写固定成功分支。查询对输入及目录名称执行 Unicode NFKC、首尾去空白、连续空白合并和 `casefold` 后作全名相等匹配；不做模糊搜索、翻译或子串匹配。不同 OSM 标识命中同一名称时全部返回，不取第一项。
+运行时只查询本地目录。`matching_version=2`：名称先做 NFKC、空白合并和 casefold；来源原名、去掉末尾括号编号的名称及括号内简称可明确命中。已知区域上下文可从名称前后剥离；可另传 `area`，未知区域返回 NOT_FOUND。项目维护的中文检索词放在 `search_aliases`，与来源名称 `names` 分开。中文检索词、部分名称和近似拼写只产生待确认候选，即使只有一个也返回 AMBIGUOUS；不自动选点。不同标识全部保留，不取第一项。用户确认候选后，模型可用结果里的 `place_id` 再查，不要求用户输入内部 ID 或目录全名。不能从模型输出补造地点或坐标。
 
 已接入调用链（安装入口，默认空目录或显式选择的目录）：
 
@@ -425,7 +427,7 @@ Agent 串联验证须证明实际消费本轮照片；完整任务验收还须�
 
 非空目录采用 OSM 原始对象的小范围冻结摘录，并保存下载 URL、获取时间 UTC、原始文件 SHA-256、OSM 对象类型/ID/版本及原始名称、坐标标签。校园摘录范围、对象、原文件哈希与代表点生成方法见[目录来源](../map/config/README.md#校园来源)。
 
-目录及其来源清单保存在 `map/config/`，与仿真模型来源分开。顶层字段为 `schema_version=1`、`matching_version=1`、`bounds`、`sources`、`places`；同名 `.sha256` 文件保存目录原始字节的 SHA-256。`bounds` 使用 `south/north/west/east` 的 WGS84 度数；仅空目录允许 null。每个来源记录 `source_url`、`fetched_at`（UTC）、原始文件 `sha256`；地点记录通过 `source_index` 引用来源，保存公开候选字段及原始名称/别名数组 `names`，不保存派生的 `matched_names`。目录标识采用内容哈希，不复用任务 ID。
+目录及其来源清单保存在 `map/config/`，与仿真模型来源分开。顶层字段为 `schema_version=1`、`matching_version=2`、`area_names`（本目录区域的检索名称）、`bounds`、`sources`、`places`；同名 `.sha256` 文件保存目录原始字节的 SHA-256。`bounds` 使用 `south/north/west/east` 的 WGS84 度数；仅空目录允许 null。每个来源记录 `source_url`、`fetched_at`（UTC）、原始文件 `sha256`；地点记录通过 `source_index` 引用来源，保存公开候选字段及原始名称/有据别名数组 `names`、项目维护的检索词 `search_aliases`，不保存派生的 `matched_names`。目录标识采用内容哈希，不复用任务 ID。
 
 默认 `places.json` 保持空目录，`bounds=null`、`sources=[]`、`places=[]`；校园服务须显式选择非空目录，不替换原场景默认值。非空条目的证据由 U01a1 核对，仿真模型许可不替代 OSM 数据许可。
 
@@ -433,14 +435,16 @@ OSM 数据须保留 `© OpenStreetMap contributors`、[版权说明](https://www
 
 ### 请求与响应
 
-服务名为 `resolve_poi`。`input` 仅允许单个 JSON 对象 `{"query":"地点名称"}`；`query` 为归一化后 1–80 字符的非空文本，拒绝其他字段。`prev_output` 不参与查询，不能从中读取路径、地点或授权。目录路径、数据源、坐标和预算均不由模型指定。
+服务名为 `resolve_poi`。`input` 为单个 JSON 对象，`query` 与 `place_id` 必须二选一；可带可选的 `area`。例如 `{"query":"University Hall","area":"Purdue"}` 或 `{"place_id":"osm:way:158307901"}`。各文本归一化后为 1–80 字符；拒绝未知字段、空值和同时传两个选择字段。`prev_output` 不参与查询，不能从中读取路径、地点或授权。目录路径、数据源、坐标和预算均不由模型指定。
 
 `output` 始终是 JSON 对象文本，不允许 NaN/Infinity；所有字段均存在：
 
 | 字段 | 类型 | 语义 |
 |---|---|---|
 | `schema_version`, `source` | integer, string | 固定为 `1`、`resolve_poi_server` |
-| `query` | string 或 null | 有效请求的原始地名文本；输入无效时 null |
+| `query` | string 或 null | 有效请求的原始地名文本；按 ID 查询或输入无效时 null |
+| `matching_version` | integer | 固定 2，区分旧的全名匹配 |
+| `requested_place_id`, `area` | string 或 null | 有效请求中的 ID 与区域；未提供或输入无效时 null |
 | `status` | string | `UNIQUE`、`AMBIGUOUS`、`NOT_FOUND`、`ERROR` |
 | `catalog_sha256` | string 或 null | 实际加载目录的内容哈希；尚未取得时 null |
 | `attribution`, `license_url` | string | OSM 署名及 ODbL 链接，内容见上节 |
@@ -454,7 +458,8 @@ OSM 数据须保留 `© OpenStreetMap contributors`、[版权说明](https://www
 | 字段 | 类型 | 语义 |
 |---|---|---|
 | `place_id` | string | `osm:<node/way/relation>:<十进制 ID>`；对象修改或重建仍须结合版本与目录哈希核对 |
-| `name`, `matched_names` | string, string 数组 | 来源中的显示名称、命中的原始名称/有据别名 |
+| `name`, `matched_names` | string, string 数组 | 来源中的显示名称、命中的来源名称或项目检索词 |
+| `match_method` | string | `place_id`、`name`、`short_name` 为明确命中；`search_alias`、`partial`、`similar` 需用户确认 |
 | `osm_version`, `source_url` | integer, string | 原始对象版本及可追溯的对象 URL |
 | `latitude_deg`, `longitude_deg` | number | WGS84 有限数；纬度 [-90,90]、经度 [-180,180]，分别命名，不用无标签二元数组 |
 | `position_basis` | string | `osm_node` 或 `osm_geometry_representative_point`；后一种须在目录来源中记录生成方法 |
@@ -466,8 +471,8 @@ way/relation 的代表点须由可追溯的原始几何生成并人工核对，�
 
 | 条件 | `success` | `status` | `error_code` |
 |---|---|---|---|
-| 恰好一个匹配候选 | true | `UNIQUE` | null |
-| 两个及以上不同标识匹配 | false | `AMBIGUOUS` | null |
+| 恰好一个明确匹配候选 | true | `UNIQUE` | null |
+| 多个明确匹配或至少一个待确认候选 | false | `AMBIGUOUS` | null |
 | 目录内没有匹配 | false | `NOT_FOUND` | null |
 | 输入格式、字段或名称长度无效 | false | `ERROR` | `INVALID_INPUT` |
 | 检索超过 1 秒本地单调时间预算 | false | `ERROR` | `QUERY_TIMEOUT` |
@@ -475,7 +480,7 @@ way/relation 的代表点须由可追溯的原始几何生成并人工核对，�
 
 本地检索预算为 1 秒，从回调进入查询函数开始计算，截止时及之后不能返回成功；不重试、不转在线查询。目录启动失败或 ROS 服务不可达时没有业务响应，由执行器保留现有 `ATOMIC_ACTION_UNAVAILABLE` 等诊断，不伪造 `NOT_FOUND`。
 
-`AMBIGUOUS` 和 `NOT_FOUND` 是业务结果，保留候选/空列表而非查询故障；外层 `success=false` 使现有执行器停止后续动作，并按[结果交付](rosllm_services.md#结果交付)保留原始结果。首版不实现自动消歧或续轮。`UNIQUE` 只表示该目录按当前匹配规则返回一个对象，不证明现实中唯一、已对应仿真建筑或任务完成。当前执行器不会校验后续飞行参数是否来自候选，因此不能把本契约当作运行时防错或飞行安全保证。
+`AMBIGUOUS` 和 `NOT_FOUND` 是业务结果，保留候选/空列表而非查询故障；外层 `success=false` 使现有执行器停止后续动作，并按[结果交付](rosllm_services.md#结果交付)保留原始结果。主程序将这两种正常查询结果交回模型，由模型提问或解释目录范围；仍不得执行本组剩余动作。查询故障 ERROR、不可用或超时仍结束目标，不作恢复。`UNIQUE` 只表示该目录按当前匹配规则返回一个对象，不证明现实中唯一、已对应仿真建筑或任务完成。当前执行器不会校验后续飞行参数是否来自候选，因此不能把本契约当作运行时防错或飞行安全保证。
 
 ### 文件访问与隐私
 
@@ -498,3 +503,18 @@ way/relation 的代表点须由可追溯的原始几何生成并人工核对，�
 ## 提问和回答
 
 用户已选择由模型直接返回 WAIT_USER，在 message 中自行生成问题；不新增 ask_for_information 工具或 ROS 服务，不加入工具注册表。终端等待、问题与回答关联和恢复规则统一见[Agent 控制契约](agent_decision.md)。
+
+本次名称检索修订原因：让用户使用常用名称而非目录键；影响地图输入、候选语义和正常查询的续轮。回滚须一并恢复目录 matching_version、工具说明、主循环与 UI 的候选处理；不保留旧匹配格式分支。
+
+
+## 地理目标导航（2026-12-05 修订）
+
+原因：地图输出 WGS84，经纬度转换曾由模型自行计算，真实试跑产生厘米级错误目标。公开 `goto` 改为只接受 `latitude_deg`、`longitude_deg`、`altitude_m`、`acceptance_radius_m`；前两项为有效有限经纬度，后两项为有限正米数。拒绝旧公开 north_m/east_m 格式，不保留兼容分支；底层 Skill/Gate/Offboard 继续使用米制 NED。
+
+`WorldState.local_position_reference` 由 PX4 VehicleLocalPosition 的有效 ref_lat/ref_lon/ref_alt/ref_timestamp 和 xy_reset_counter 生成；未知或无效为 null，不能用 Gazebo 原点或 Home 替代。导航投影采用冻结 PX4 MapProjection 的球面等距方位投影，半径 6371000 米；导航函数由飞行动作服务在 Gate 取得的同一状态快照上调用，输出局部 north/east，altitude_m 沿用现有局部正高度约定，不是 AMSL。
+
+调用流：Agent --经纬度及高度目标--> goto 服务；goto 服务 --可信状态上的导航参数解析函数--> Gate；Gate --同一状态快照--> 导航函数；导航函数 --米制 NED 参数--> Gate；Gate --原有安全审批后的米制命令--> 飞行后端。地图不导入飞行器状态，Agent 不执行投影公式。
+
+响应仍使用原飞行动作字段，并增加 navigation：非 goto 或未完成转换时为 null；转换后包含 requested_target、local_target、reference、state_id，便于核对原请求和实际米制目标。输入无效、参考原点不可用分别报 INVALID_INPUT、LOCAL_REFERENCE_UNAVAILABLE，零派发。状态过期继续由原 Safety 拒绝；执行前或执行期间参考原点/重置计数变化，报 LOCAL_REFERENCE_CHANGED，不能沿用旧局部航点；已在 Offboard 时使用原交还 Auto Loiter 的机制；参考变化已使旧目标失效，交还拒绝或异常也停止发送旧目标流，由 PX4 原生 Offboard 丢失机制处理，不新增自动返航。
+
+回滚须同时恢复公开 goto 参数契约、工具说明、转换接线与测试；新参考信息可以随同撤回。已有 12 次决策额度、费用保护、整组确认与飞行限制不变。

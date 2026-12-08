@@ -164,7 +164,7 @@ class Px4Ros2FlightExecutionBackend:
         started_at: datetime,
         start_state: WorldState,
     ) -> SkillResult:
-        '''Enter or update Offboard position control and observe its basic terminal state.'''
+        '''核对参考后进入或更新 Offboard 目标，等待到达或停止。'''
 
         offboard_adapter = self._offboard_adapter
         target = self._offboard_target(command, start_state)
@@ -179,6 +179,11 @@ class Px4Ros2FlightExecutionBackend:
                 None, started_at, start_state, start_state
             )
 
+        if self._navigation_reference_changed(command, start_state):
+            if offboard_adapter.active:
+                await self._handover_from_offboard(command.execution_id, command.skill_name, reason='reference_changed')
+            return self._result(command, SkillExecutionStatus.FAILED, 'LOCAL_REFERENCE_CHANGED',
+                                None, started_at, start_state, start_state)
         self._offboard_execution_skills[command.execution_id] = command.skill_name
         try:
             if offboard_adapter.active:
@@ -194,8 +199,13 @@ class Px4Ros2FlightExecutionBackend:
                     None, started_at, start_state, self._state_reader()
                 )
 
+            current_state = self._state_reader()
+            if self._navigation_reference_changed(command, current_state):
+                await self._handover_from_offboard(command.execution_id, command.skill_name, reason='reference_changed')
+                return self._result(command, SkillExecutionStatus.FAILED, 'LOCAL_REFERENCE_CHANGED',
+                                    None, started_at, start_state, current_state)
             ack_name: str | None = None
-            if self._state_reader().flight_mode != 'OFFBOARD':
+            if current_state.flight_mode != 'OFFBOARD':
                 remaining_s = deadline - asyncio.get_running_loop().time()
                 if remaining_s <= 0.0:
                     offboard_adapter.stop_position_stream()
@@ -221,13 +231,18 @@ class Px4Ros2FlightExecutionBackend:
                 command, deadline, started_at, start_state, ack_name,
                 offboard_target=target,
             )
-            if result.status is SkillExecutionStatus.TIMED_OUT:
+            if result.status is SkillExecutionStatus.TIMED_OUT or result.failure_code == 'LOCAL_REFERENCE_CHANGED':
                 await self._handover_from_offboard(
-                    command.execution_id, command.skill_name, reason='timeout'
+                    command.execution_id, command.skill_name, reason='reference_changed' if result.failure_code == 'LOCAL_REFERENCE_CHANGED' else 'timeout'
                 )
             return result
         finally:
             self._offboard_execution_skills.pop(command.execution_id, None)
+
+    def _navigation_reference_changed(self, command: ApprovedSkillCommand, state: WorldState) -> bool:
+        '''参考原点或重置版本变化时不能继续使用已批准的旧局部目标。'''
+        return (command.navigation_reference is not None
+                and state.local_position_reference != command.navigation_reference)
 
     async def _handover_from_offboard(
         self,
@@ -236,17 +251,23 @@ class Px4Ros2FlightExecutionBackend:
         *,
         reason: str,
     ) -> bool:
-        '''Enter Auto Loiter before stopping an active Offboard target stream.'''
+        '''交还 Loiter；参考变化时即使交还失败也停止失效目标流。'''
 
-        receipt = await self._plan_executor.execute(
-            build_px4_auto_loiter_handover_plan(
-                execution_id, skill_name, reason=reason
-            ),
-            timeout_s=self._cancel_handover_timeout_s,
-        )
+        try:
+            receipt = await self._plan_executor.execute(
+                build_px4_auto_loiter_handover_plan(
+                    execution_id, skill_name, reason=reason
+                ),
+                timeout_s=self._cancel_handover_timeout_s,
+            )
+        finally:
+            # 原点已变化的目标无论交还成功与否都已失效；停止旧流后由 PX4 原生机制处理。
+            if reason == 'reference_changed' and self._offboard_adapter is not None:
+                self._offboard_adapter.stop_position_stream()
         if not receipt.all_commands_accepted or self._offboard_adapter is None:
             return False
-        self._offboard_adapter.stop_position_stream()
+        if reason != 'reference_changed':
+            self._offboard_adapter.stop_position_stream()
         return True
 
     def _offboard_target(
@@ -282,6 +303,7 @@ class Px4Ros2FlightExecutionBackend:
         ack_name: str | None,
         offboard_target: PositionSetpointNed | None = None,
     ) -> SkillResult:
+        '''等待动作完成；地理目标参考变化时返回失败，不能继续旧航点。'''
         loop = asyncio.get_running_loop()
         rtl_started = False
         hold_reached_at: float | None = None
@@ -292,6 +314,9 @@ class Px4Ros2FlightExecutionBackend:
                     command, SkillExecutionStatus.CANCELLED, 'CANCELLED_BY_REQUEST',
                     ack_name, started_at, start_state, state
                 )
+            if self._navigation_reference_changed(command, state):
+                return self._result(command, SkillExecutionStatus.FAILED, 'LOCAL_REFERENCE_CHANGED',
+                                    ack_name, started_at, start_state, state)
             if offboard_target is None:
                 completed, rtl_started = self._px4_mode_completion_reached(
                     command, state, rtl_started

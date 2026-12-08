@@ -16,12 +16,15 @@ from pydantic import (
 )
 
 
+from vehicle.contracts.world_state_model import LocalPositionReference
+
 class StrictFrozenModel(BaseModel):
     '''禁止额外字段并冻结实例的 M3 Contract 基类。'''
 
     model_config = ConfigDict(
         extra='forbid', frozen=True, allow_inf_nan=False, str_strip_whitespace=True
     )
+
 
 
 class SkillName(StrEnum):
@@ -65,6 +68,15 @@ class GoToArgs(StrictFrozenModel):
     acceptance_radius_m: float = Field(gt=0.0)
 
 
+class GoToGeographicArgs(StrictFrozenModel):
+    '''公开 goto 的地理目标；导航负责转换，不接收模型计算的局部坐标。'''
+
+    latitude_deg: float = Field(ge=-90, le=90, strict=True)
+    longitude_deg: float = Field(ge=-180, le=180, strict=True)
+    altitude_m: float = Field(gt=0, strict=True)
+    acceptance_radius_m: float = Field(gt=0, strict=True)
+
+
 class HoldArgs(StrictFrozenModel):
     '''保持当前位置；None 表示持续到取消。'''
 
@@ -100,6 +112,7 @@ class ApprovedSkillCommand(StrictFrozenModel):
     arguments: SkillArguments
     timeout_s: PositiveFloat
     approved_state_id: str = Field(min_length=1)
+    navigation_reference: LocalPositionReference | None = None
 
     @model_validator(mode='before')
     @classmethod

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "matching_version": 1,
+  "matching_version": 2,
   "bounds": {
     "south": 40.421,
     "north": 40.434,
@@ -28,7 +28,17 @@
       "position_basis": "osm_geometry_representative_point",
       "building_height_m": null,
       "roof_geometry": null,
-      "source_index": 0
+      "source_index": 0,
+      "search_aliases": [
+        "大学礼堂",
+        "大学会堂"
+      ]
     }
+  ],
+  "area_names": [
+    "Purdue University",
+    "Purdue",
+    "普渡大学",
+    "普渡"
   ]
 }

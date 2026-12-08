@@ -14,7 +14,9 @@ from safety.contracts.constraints import MissionConstraints
 from safety.contracts.safety_model import SafetyDecisionType
 from safety.workflows.execution_gate import SafetyExecutionGate
 from vehicle.contracts.flight_execution_protocol import FlightExecutionBackendProtocol
-from vehicle.contracts.skill_model import SkillExecutionStatus, SkillName
+from vehicle.contracts.skill_model import GoToGeographicArgs, SkillExecutionStatus, SkillName
+from vehicle.components.navigation import NavigationError, project_target
+from vehicle.contracts.world_state_model import WorldState
 
 
 def _output() -> dict[str, object]:
@@ -28,6 +30,7 @@ def _output() -> dict[str, object]:
         'failure_code': None,
         'error_code': None,
         'verification': 'INCONCLUSIVE',
+        'navigation': None,
     }
 
 
@@ -67,7 +70,7 @@ class FlightAtomicActionServer(Node):
     def goto(
         self, request: AtomicAction.Request, response: AtomicAction.Response
     ) -> AtomicAction.Response:
-        '''按 goto 服务名提交局部坐标目标，参数和围栏交给 Gate 校验。'''
+        '''接收经纬度目标，在 Gate 的可信快照中投影后再批准米制目标。'''
         return self._handle_action(SkillName.GOTO, request, response)
 
     def rtl(
@@ -114,6 +117,8 @@ class FlightAtomicActionServer(Node):
                     response.success = asyncio.run(
                         self._submit_action(skill_name, arguments, proposal_id, output)
                     )
+                except NavigationError as error:
+                    output['error_code'] = str(error)
                 except Exception as error:  # noqa: BLE001 - ROS response must report gate failures
                     self.get_logger().error(f'{skill_name.value} service failed: {error}')
                     output['error_code'] = 'SERVICE_ERROR'
@@ -129,8 +134,24 @@ class FlightAtomicActionServer(Node):
         output: dict[str, object],
     ) -> bool:
         '''提交指定动作提案；仅从执行结果获取 Gate 分配的执行 ID。'''
+        resolved_arguments = arguments
+        if skill_name is SkillName.GOTO:
+            try:
+                target = GoToGeographicArgs.model_validate(arguments)
+            except ValueError as error:
+                raise NavigationError('INVALID_INPUT') from error
+
+            def resolve_navigation(state: WorldState) -> dict[str, object]:
+                '''用与 Safety 审批相同的状态转换，并保存请求和参考原点。'''
+                local_target = project_target(target, state).model_dump()
+                output['navigation'] = {'requested_target': target.model_dump(),
+                    'local_target': local_target, 'reference': state.local_position_reference.model_dump(),
+                    'state_id': state.state_id}
+                return local_target
+
+            resolved_arguments = resolve_navigation
         decision, result = await self._gate.submit_action(
-            skill_name, arguments, proposal_id, self._constraints)
+            skill_name, resolved_arguments, proposal_id, self._constraints)
         output['decision_id'] = decision.decision_id
         output['reason_codes'] = [code.value for code in decision.reason_codes]
         if result is not None:

@@ -48,15 +48,16 @@ class SafetyExecutionGate:
         return await self._submit(proposal.model_copy(deep=True), constraints)
 
     async def submit_action(
-        self, skill_name: SkillName, arguments: dict[str, object],
+        self, skill_name: SkillName, arguments: dict[str, object] | Callable[[WorldState], dict[str, object]],
         proposal_id: str, constraints: MissionConstraints,
     ) -> tuple[SafetyDecision, SkillResult | None]:
-        '''等待参数后以检查所用状态创建生产提案，不改写外部绑定提案。'''
-        arguments_snapshot = deepcopy(arguments)
+        '''以审批所用状态解析可信导航函数或固定参数，不改写外部绑定提案。'''
+        arguments_snapshot = arguments if callable(arguments) else deepcopy(arguments)
 
         def make_proposal(state: WorldState) -> AtomicActionProposal:
             return AtomicActionProposal(proposal_id=proposal_id, skill_name=skill_name.value,
-                arguments=arguments_snapshot, based_on_state_id=state.state_id)
+                arguments=arguments_snapshot(state) if callable(arguments_snapshot) else arguments_snapshot,
+                based_on_state_id=state.state_id)
 
         return await self._submit(make_proposal, constraints)
 
@@ -64,6 +65,7 @@ class SafetyExecutionGate:
         self, proposal: AtomicActionProposal | Callable[[WorldState], AtomicActionProposal],
         constraints: MissionConstraints,
     ) -> tuple[SafetyDecision, SkillResult | None]:
+        '''同一快照用于导航与安全检查，记录批准后绑定参考并派发。'''
         constraints_snapshot = constraints.model_copy(deep=True)
         speed_limit_reading = deepcopy(await self._supervisor.read_speed_limit())
         state = (await self._backend.get_world_state()).model_copy(deep=True)
@@ -87,6 +89,7 @@ class SafetyExecutionGate:
             arguments=parse_skill_arguments(skill_name, proposal_snapshot.arguments),
             timeout_s=get_skill_spec(skill_name).timeout_s,
             approved_state_id=decision.checked_state_id,
+            navigation_reference=state.local_position_reference if skill_name is SkillName.GOTO else None,
         )
         try:
             result = await self._backend.execute(command)

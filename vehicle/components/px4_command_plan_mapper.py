@@ -99,8 +99,8 @@ def build_px4_auto_loiter_handover_plan(
 
     if skill_name not in {SkillName.GOTO, SkillName.HOLD}:
         raise Px4CommandPlanMappingError('SKILL_DOES_NOT_USE_OFFBOARD')
-    if reason not in {'cancel', 'timeout'}:
-        raise ValueError('handover reason must be cancel or timeout')
+    if reason not in {'cancel', 'timeout', 'reference_changed'}:
+        raise ValueError('handover reason must be cancel, timeout or reference_changed')
     return _build_px4_mode_change_plan(
         execution_id=f'{execution_id}:{reason}',
         skill_name=skill_name,
