@@ -23,7 +23,7 @@ function decodeQuery(step){
      !['UNIQUE','AMBIGUOUS','NOT_FOUND','ERROR'].includes(value.status)||
      !Array.isArray(points)||value.candidate_cnt!==points.length)throw Error('查询结果格式无效');
   if((value.status==='UNIQUE'&&(points.length!==1||step.success!==true))||
-     (value.status==='AMBIGUOUS'&&(points.length<2||step.success!==false))||
+     (value.status==='AMBIGUOUS'&&(points.length<1||step.success!==false))||
      (['NOT_FOUND','ERROR'].includes(value.status)&&(points.length!==0||step.success!==false)))throw Error('查询状态与候选不一致');
   return {status:value.status,points:points.map(point=>{
     const match=/^osm:(node|way|relation):([1-9][0-9]*)$/.exec(point.place_id);

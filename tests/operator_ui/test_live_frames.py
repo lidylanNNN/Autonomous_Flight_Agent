@@ -19,11 +19,17 @@ def test_temp_live_frame_http(tmp_path: Path) -> None:
     '''实际路由读新帧、拒绝旧帧和未知来源，缺一路不影响另一路。'''
     test_temp_http = ThreadingHTTPServer(('127.0.0.1', 0), server.Handler)
     test_temp_http.frames_dir = tmp_path
+    test_temp_http.map_state = None
+    test_temp_http.map_reference = {"latitude_deg": 40.427751, "longitude_deg": -86.912004}
     test_temp_thread = Thread(target=test_temp_http.serve_forever, daemon=True)
     test_temp_thread.start()
     test_temp_origin = f'http://127.0.0.1:{test_temp_http.server_address[1]}'
     test_input_jpeg = b'\xff\xd8test_temp_jpeg\xff\xd9'
     try:
+        with urlopen(test_temp_origin + '/api/map') as test_temp_response:
+            test_temp_map = json.load(test_temp_response)
+        assert test_temp_map['reference'] == test_temp_http.map_reference
+        assert test_temp_map['error'] is not None  # 未提供位置状态，不能启用地图点选派发。
         write_frame(tmp_path, 'camera', test_input_jpeg)
         with urlopen(test_temp_origin + '/api/live-frames') as test_temp_response:
             test_temp_state = json.load(test_temp_response)

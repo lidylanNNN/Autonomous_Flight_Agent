@@ -53,7 +53,8 @@ def list_runs(live_dir: Path | None = None) -> list[dict]:
     patterns = ('*/agent.jsonl', 'operator_ui/*/agent.jsonl',
                 'baylands/*/agent.jsonl', 'baylands/sessions/*/agent.jsonl',
                 'purdue/*/test_temp_pytest/*/agent.jsonl',
-                'purdue/*/agent.jsonl', 'purdue/*/live/agent.jsonl')
+                'purdue/*/agent.jsonl', 'purdue/*/live/agent.jsonl',
+                'purdue/tasks/*/agent.jsonl')
     paths = {path.parent for pattern in patterns for path in ARTIFACTS.glob(pattern)}
     if live_dir is not None:
         paths.add(live_dir)
@@ -162,7 +163,7 @@ class Handler(BaseHTTPRequestHandler):
                     error = None
                 except (ValueError, KeyError, TypeError) as failure:
                     error = str(failure)
-                self.respond(200, {'state': state, 'error': error, 'reference': REFERENCE})
+                self.respond(200, {'state': state, 'error': error, 'reference': getattr(self.server, 'map_reference', REFERENCE)})
             elif parsed.path == '/api/runs':
                 self.respond(200, list_runs(self.server.bridge.run_dir))
             elif parsed.path == '/api/run':
@@ -279,12 +280,14 @@ def main() -> None:
     parser.add_argument('--live-dir', type=Path)
     parser.add_argument('--map-state', type=Path)
     parser.add_argument('--frames-dir', type=Path)
+    parser.add_argument('--map-reference', choices=('baylands', 'purdue'), default='baylands')
     args = parser.parse_args()
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
     server.bridge = AgentBridge(ROOT, args.live_dir.resolve() if args.live_dir else None)
     server.map_state = args.map_state.resolve() if args.map_state else None
     server.map_confirmation = None
     server.frames_dir = args.frames_dir.resolve() if args.frames_dir else None
+    server.map_reference = read_json(ROOT / 'configs' / args.map_reference / 'resources.json', {})['reference']
     print(f'http://127.0.0.1:{args.port}', flush=True)
     try:
         server.serve_forever()

@@ -35,6 +35,9 @@ vm.runInContext('center={lat:1,lon:2}',context);show(message('UNIQUE',[point]));
 assert.equal(vm.runInContext('center.lat',context),1); // identical polling keeps manual pan
 show(message('AMBIGUOUS',[point,{...point,place_id:'osm:way:2',longitude_deg:-86.914}]));
 assert.equal(count(),2);assert.ok(nodes.has('query-1'));
+show(message('AMBIGUOUS',[point]));assert.equal(count(),1);
+assert.equal(vm.runInContext('target',context),null);
+assert.ok(nodes.get('queryInfo').children.length>0);
 for(const status of ['NOT_FOUND','ERROR']){
  show(message('UNIQUE',[point]));show(message(status,[]));
  assert.equal(count(),0);assert.equal(nodes.has('query-0'),false);

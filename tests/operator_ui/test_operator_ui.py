@@ -109,7 +109,8 @@ def test_temp_history_listed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     '''防止仿真关闭后，Baylands 会话和校园查询记录从只读列表消失。'''
     test_input_ids = ('older', 'baylands/visible_demo', 'baylands/sessions/session_01',
                       'purdue/query_live_02/test_temp_pytest/test_temp_round',
-                      'purdue/clarification_live_01', 'purdue/web_interaction_02/live')
+                      'purdue/clarification_live_01', 'purdue/web_interaction_02/live',
+                      'purdue/tasks/test_temp_session')
     for test_input_id in test_input_ids:
         test_temp_dir = tmp_path / test_input_id
         test_temp_dir.mkdir(parents=True)
