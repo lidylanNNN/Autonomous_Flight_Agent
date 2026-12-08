@@ -1,102 +1,58 @@
 # Autonomous Flight Agent
 
-Autonomous Flight Agent targets the [ROS-LLM](https://github.com/huawei-noah/HEBO/tree/master/ROSLLM) human-input, observation, behavior, execution, and feedback loop on a flight robot using ROS 2 Jazzy, PX4, and Gazebo. The target preserves that orchestration; flight-specific safety checks and PX4 execution live inside atomic actions. This is not a claim that the current code is a ROS 2 port of ROS-LLM or already has the same production call chain.
+用自然语言给仿真无人机下达任务，并在网页上查看模型提出的动作、确认执行和核对结果。项目基于 ROS 2 Jazzy、PX4 SITL 和 Gazebo Harmonic，参考 [ROS-LLM 的任务循环](https://github.com/huawei-noah/HEBO/tree/1573874e81e97213761a67950130e006bf13cf6d/ROSLLM)。
 
-The project has completed **M3 — Deterministic Flight Skill Executor** and is working on **M4 — Mission Contract + Safety Supervisor**. [SPEC_DEV.md](SPEC_DEV.md) holds the overall design; [AGENT.md](AGENT.md) defines project rules. Detailed interfaces, complex-module designs, phase plans, and architectural decisions live in `contracts/`, `modules/`, `plans/`, and `ADR/` respectively. Evaluation supporting docs remain in `docs/eval_doc/`.
+模型负责理解目标、选工具和填参数。操作员确认整组动作，Safety Gate 根据当前飞行状态和限制逐项检查，PX4 负责实际飞控。项目当前在受控仿真中验证这条流程。
 
-## Project Value
+## 演示
 
-Traditional flight control already solves stabilization, navigation, waypoint execution, geofencing, and failsafe behavior well. This project focuses on the layer above that: turning a semantic mission goal into a safe, verifiable sequence of flight skills.
+[![Purdue 任务台录屏预览，左侧为 Gazebo 和机载相机，右侧为任务交互](docs/demo/purdue-flight-ui.jpg)](docs/demo/purdue-flight-ui.mp4)
 
-The target is a closed-loop flight agent that can:
+[打开或下载演示视频（1 分 31 秒，MP4）](docs/demo/purdue-flight-ui.mp4)
 
-- understand natural-language mission intent;
-- compose existing deterministic flight skills such as Takeoff, GoTo, Hold, RTL, and Land;
-- stop a failed action sequence, report the result and new observation, then use the operator's next feedback to produce a corrected behavior;
-- separate non-deterministic LLM planning from deterministic safety checks;
-- verify success from observed vehicle state instead of trusting tool calls or PX4 ACK alone;
-- produce traceable evaluation artifacts for task success, safety, recovery, and ablation.
+输入任务：
 
-The system is not intended to replace PX4 or low-level flight control. PX4 remains responsible for flight stability, commander behavior, native geofence, and failsafe logic. The agent decides what mission-level action should be proposed next; the safety supervisor decides whether it may execute. ROS-LLM's public implementation uses ROS Noetic; this project retains ROS 2 Jazzy and adapts the architecture and core workflow rather than switching ROS versions.
+> 飞到普渡大学校园的 University Hall，拍一张楼顶照片，然后返回起点降落。
 
-## Technical Stack
+录屏展示了从网页提交任务、查询地点和确认动作，到起飞、导航、拍照、返航的过程。任务未指定高度，模型提出 30 米，测试操作员核对参数后按组确认。左侧显示 Gazebo 跟随镜头和机载相机，右侧显示指令、计划及执行结果。PX4 最终状态确认已落地并上锁。照片的楼顶覆盖范围仍待独立验证。[M7 任务与证据](plans/M7.md)
 
-- **Flight runtime:** PX4 SITL, ROS2, uXRCE-DDS
-- **Simulator:** Gazebo Harmonic
-- **Vehicle target:** x500 multicopter
-- **ROS integration:** `rclpy`, `px4_msgs`, ROS2 adapter boundary
-- **Agent core:** Python 3.12, Pydantic contracts, typed backend protocols
-- **Planning:** LLM provider abstraction with structured skill proposals
-- **Safety:** deterministic Mission Contract and Safety Supervisor
-- **Action completion:** flight atomic-action services determine completion from vehicle state through the Backend
-- **Feedback:** human-guided correction after each completed or failed behavior; flight-specific deterministic safety response inside the execution boundary
-- **Mission sets:** schema-driven dev / validation / frozen-test cases
-- **Evaluation harness:** unit/contract/safety tests, agent simulation, PX4/Gazebo frozen mission set
-- **Tooling:** `uv`, pytest, mypy, ruff, Docker / Docker Compose
+## 如何工作
 
-## Target Architecture
+1. Agent 获取当前观察，再读取操作员的目标。模型通过工具简介选择候选，可用 `describe_tools` 批量读取具体参数、调用规则和返回说明。
+2. 模型可以请操作员补充信息，也可以提出完整动作列表。操作员确认后，执行器才按顺序派发，任一步失败时停止剩余动作。
+3. 飞行动作经 Safety Gate 检查，由飞行动作服务结合 PX4 状态判断是否完成。Agent 用工具结果和新观察决定是否继续、提问或结束，并保留运行记录供回放。
 
-```text
-Initial observation -> human input + atomic-action library -> Agent/LLM behavior
--> Behavior Executor calls atomic actions in sequence, stopping at first failure
--> Flight atomic action: Safety Gate -> ROS 2/PX4 -> state-based result
--> Behavior result -> new observation -> wait for next human input
-```
+[总体设计](SPEC_DEV.md) · [规划与确认协议](contracts/agent_decision.md) · [工具接口](contracts/tools_contract.md)
 
-LLM output is limited to mission-level planning and skill selection. The agent must not output actuator commands, body-rate commands, thrust commands, or maintain real-time control loops.
+## 本地运行
 
-## Current Goal
+使用已配置的 Ubuntu 24.04、ROS 2 Jazzy、PX4 SITL 和 Gazebo Harmonic 环境。安装与版本见[环境手册](docs/runtime_setup/px4_ros2_gazebo.md)和[版本清单](manifests/environment.yaml)。真实模型任务还需要按[校园运行手册](docs/runtime_setup/purdue.md#校园有人任务入口)配置模型和预算账本。
 
-After the fixed-scene M6 functional work, [M7](plans/M7.md) focuses on one useful task: find a building by its map place name, obtain missing task information, inspect its rooftop for people, deliver evidence, and return home. [M8](plans/M8.md) will evaluate the ability to complete this class of task using the [evaluation design](docs/eval_doc/v1_evaluation.md). Expected action sequences and loop counts are examples, not hard-coded Agent behavior.
-
-The currently implemented human-driven loop remains:
-
-```text
-Initial observation -> Human mission/feedback -> Model-selected behavior
--> Behavior Executor -> Safety-gated flight atomic actions -> PX4
--> Behavior result -> New observation -> Next human input
-```
-
-## Repository Status
-
-M0-M3 are complete; M4 is in progress. Planned directories and interfaces in the spec should not be treated as implemented until the corresponding milestone DoD is complete.
-
-Current implemented foundations include:
-
-- project metadata and `uv` lockfile;
-- mission-set schemas, validation, and evaluation split rules;
-- ROS 2 Jazzy / PX4 / Gazebo SITL integration;
-- vehicle state aggregation and trace recording;
-- deterministic flight skills and execution backend;
-- safety-gated flight action services and a human-driven ROS service loop verified with a fixed LLM and external dependency substitutes;
-- a separate M3 scripted PX4 debug entry, outside the Safety Gate.
-
-## Evaluation Boundary
-
-Planned metrics such as Task Success, Hard Safety Violation Rate, and Recovery Success are not claimed results yet. They must be replaced by real numbers from versioned evaluation reports, tied to a Git commit, environment manifest, model/prompt version, safety policy version, PX4 commit, and frozen mission set.
-
-## Module layout and build
-
-The repository is organized by robot capability: `agent`, `behavior_executor`,
-`safety`, `vehicle`, `camera`, `perception`, `map`, and `tracing`.
-Each capability keeps its ROS nodes under `adapters/ros2`, concrete helpers under
-`components`, orchestration under `workflows`, and executable lifecycle code
-(including node creation) under `entrypoints`. Layers are created only when used.
-Shared messages and protocol translation live in `communication`.
-
-From the repository root:
+在仓库根目录运行：
 
 ```bash
 bash scripts/build_workspace.sh
-source /opt/ros/jazzy/setup.bash
-source communication/install/setup.bash
+bash scripts/start_purdue_task.sh
+```
+
+打开 [本地任务台](http://127.0.0.1:8767)，点击「连接真实入口」，输入目标并按提示回答或确认。只想看地图、Gazebo 和相机时，可运行 `bash scripts/start_purdue_views.sh`。[内存限制与停止方法](docs/runtime_setup/memory_protection.md)
+
+运行开发回归：
+
+```bash
 bash scripts/test_workspace.sh -q tests
 ```
 
-All Python executables are registered in the ROS package `autonomous_flight_agent`;
-for example `ros2 run autonomous_flight_agent ros_agent_srv`. The executable names
-and ROS service contracts are unchanged. UI launchers remain
-`scripts/start_operator_ui.sh` and `scripts/start_baylands_task.sh`.
-The default regression command excludes tests marked `sitl`; live paid-model tests
-still require explicit opt-in. Migration details and evidence are in
-[the refactor record](plans/robot-system-refactor.md).
+常规回归与 SITL 验收的范围见[测试与测评说明](SPEC_DEV.md#8-测试测评与证据)。
+
+## 代码与进度
+
+| 路径 | 职责 |
+|---|---|
+| `agent/`、`behavior_executor/` | 模型规划、任务交互、动作校验与顺序执行 |
+| `safety/`、`vehicle/` | 飞行检查、状态观察、PX4 适配和完成判定 |
+| `map/`、`camera/`、`perception/` | 地名查询、取图和人物检测 |
+| `operator_ui/`、`tracing/` | 网页操作、运行记录和回放 |
+| `simulation/`、`communication/`、`evaluation/` | 仿真装配、ROS 接口和测评资产 |
+
+当前阶段是 [M7 有用任务](plans/M7.md)。上面的视频证明了指定场景下的查址、导航、拍照和返航链路，楼顶人员检查与完整任务验收仍有待验证。[M8](plans/M8.md) 将评估同类任务的完成率、失败原因和成本，目前没有冻结测评成绩。开发与协作规则见 [AGENT.md](AGENT.md)。
