@@ -1,5 +1,7 @@
 # Autonomous Flight Agent
 
+**飞行自主机器人**
+
 用自然语言给仿真无人机下达任务，并在网页上查看模型提出的动作、确认执行和核对结果。项目基于 ROS 2 Jazzy、PX4 SITL 和 Gazebo Harmonic，参考 [ROS-LLM 的任务循环](https://github.com/huawei-noah/HEBO/tree/1573874e81e97213761a67950130e006bf13cf6d/ROSLLM)。
 
 模型负责理解目标、选工具和填参数。操作员确认整组动作，Safety Gate 根据当前飞行状态和限制逐项检查，PX4 负责实际飞控。项目当前在受控仿真中验证这条流程。
