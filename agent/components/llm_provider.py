@@ -1,6 +1,7 @@
 '''一次模型 HTTP 请求及响应核对，不创建 ROS 对象。'''
 from __future__ import annotations
 
+import base64
 import json
 import os
 import urllib.error
@@ -27,7 +28,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return
 
 
-def _request_completion(prompt: str, info: dict[str, Any]) -> str:
+def _request_completion(prompt: str, info: dict[str, Any], *, image_png: bytes | None = None) -> str:
     '''发送一次非思考请求；保存用量，拒绝不完整结果，不重试。'''
     key = os.environ.get('FLIGHT_LLM_API_KEY', '')
     base = os.environ.get('FLIGHT_LLM_BASE_URL', 'https://api.deepseek.com').rstrip('/')
@@ -36,10 +37,20 @@ def _request_completion(prompt: str, info: dict[str, Any]) -> str:
         'https://api.deepseek.com', 'https://api.deepseek.com/v1',
     ) or model != 'deepseek-flash':
         raise _LLMError('LLM_CONFIG_ERROR')
+    content: str | list[dict[str, Any]] = prompt
+    if image_png is not None:
+        if not image_png.startswith(b'\x89PNG\r\n\x1a\n') or len(image_png) > 8 * 1024 * 1024:
+            raise _LLMError('LLM_INVALID_IMAGE')
+        content = [
+            {'type': 'text', 'text': prompt},
+            {'type': 'image_url', 'image_url': {
+                'url': 'data:image/png;base64,' + base64.b64encode(image_png).decode('ascii'),
+            }},
+        ]
     request = urllib.request.Request(
         base + '/chat/completions',
         data=json.dumps({
-            'model': model, 'messages': [{'role': 'user', 'content': prompt}],
+            'model': model, 'messages': [{'role': 'user', 'content': content}],
             'thinking': {'type': 'disabled'}, 'max_tokens': 512,
             'stream': False, 'temperature': 0,
         }, ensure_ascii=False).encode('utf-8'),

@@ -176,6 +176,16 @@ Gazebo 画面只采集指定的 `Gazebo Sim` 窗口，机载相机读取 `/camer
 
 显示采集需要 X11 的 `DISPLAY`、`xwininfo`、`xprop`、已有 `ffmpeg` 和系统 OpenCV/ROS Python 环境。可以分别运行 `operator_ui/live_frames.py --output-dir <目录> --gazebo-window-id <窗口ID>` 与 `operator_ui/server.py --frames-dir <同一目录>`；独立命令应通过内存保护脚本启动。专用浏览器也必须进入保护组并使用独立用户目录，禁止复用组外已有浏览器进程。
 
+Purdue 启动脚本会在 Gazebo 窗口出现后请求跟随当前机型，响应保存在运行目录的 `gazebo_follow.log`。浏览器顶部并排显示两路实时画面，地图位于任务记录下方。
+
+### 云台机型只读观察
+
+```bash
+PURDUE_VIEWS_MODEL=x500_gimbal bash scripts/start_purdue_views.sh
+```
+
+此入口通过同一相机桥显示 1280×720 的云台相机画面。恢复固定前视相机时，去掉 `PURDUE_VIEWS_MODEL`。任务入口目前仍使用固定相机，云台机型的验证范围见[云台接入结果](../../plans/inspect_target.md#云台机型接入结果2026-12-09)。
+
 ## 校园有人任务入口
 
 在仓库根目录运行：

@@ -3,7 +3,7 @@ from copy import deepcopy
 import json
 from typing import Any
 
-_SOURCES = {'resolve_poi': 'resolve_poi_server', 'capture_photo': 'capture_photo_server',
+_SOURCES = {'inspect_target': 'inspect_target_server', 'resolve_poi': 'resolve_poi_server', 'capture_photo': 'capture_photo_server',
             'inspect_image': 'inspect_image_server',
             **{name: 'flight_atomic_action_server' for name in ('takeoff', 'goto', 'hold', 'rtl', 'land')}}
 _SUCCESS_MESSAGES = {'capture_photo': {'照片和来源信息已保存'},
@@ -57,6 +57,11 @@ def _business_output(name: str | None, raw: Any, success: bool | None) -> dict[s
             for candidate in output.get('candidates', []):
                 for key in ('osm_version', 'source_url'):
                     candidate.pop(key, None)
+        elif name == 'inspect_target':
+            for key in ('photo_id', 'image_path', 'model_info', 'acquisition', 'rounds'):
+                output.pop(key, None)
+            if output.get('stop_reason') != 'MOVE_POSITION':
+                output.pop('scan_id', None)
         elif name in ('capture_photo', 'inspect_image'):
             for key in ('photo_id', 'image_path', 'metadata_path', 'sha256'):
                 output.pop(key, None)

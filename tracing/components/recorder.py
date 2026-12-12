@@ -70,6 +70,10 @@ class TraceRecorder:
         '''记录主循环持有的目标、确认及终止事实；失败直接向入口传播。'''
         self._append({'type': 'agent_control', 'event': event})
 
+    def record_target_inspection(self, event: dict[str, Any]) -> None:
+        '''保存视觉检查请求、拍摄证据及模型结果。'''
+        self._append({'type': 'target_inspection', 'event': event})
+
     def record_skill_result(self, command: ApprovedSkillCommand, result: SkillResult) -> None:
         '''身份校验通过后保存动作结果，不执行或重试动作。'''
         record = SkillResultTraceRecord(recorded_at=datetime.now(UTC), command=command, result=result)

@@ -13,16 +13,17 @@ from rclpy.client import Client
 from rclpy.node import Node
 from rosllm_srvs.srv import LLM, ExecuteBehavior, Observation
 
-from agent.components.behavior_parser import AgentDecision, extract_behavior, extract_decision
+from agent.components.behavior_parser import ENABLED_ACTIONS, AgentDecision, extract_behavior, extract_decision
 from agent.components.prompt_builder import build_prompt
 from agent.components.result_delivery import deliver_result
-from behavior_executor.components.registry import get_atomic_action_spec
+from behavior_executor.components.registry import INSPECT_TARGET_RESPONSE_TIMEOUT_S, get_atomic_action_spec
 from tracing import TraceRecorder
 
 _SERVICE_TIMEOUT_S = 5.0
 _LLM_RESPONSE_TIMEOUT_S = 35.0
-# 与 SequenceExecutor 默认预算同步：最多 16 项，每项发现服务和等待响应各 150 秒。
-_BEHAVIOR_TIMEOUT_S = 16 * (150.0 + 150.0) + _SERVICE_TIMEOUT_S
+# 每项服务发现 150 秒，云台模式还需为多轮检查的响应预留时间。
+_ACTION_RESPONSE_TIMEOUT_S = INSPECT_TARGET_RESPONSE_TIMEOUT_S if 'inspect_target' in ENABLED_ACTIONS else 150.0
+_BEHAVIOR_TIMEOUT_S = 16 * (150.0 + _ACTION_RESPONSE_TIMEOUT_S) + _SERVICE_TIMEOUT_S
 
 
 def _call_service(
@@ -109,7 +110,8 @@ class RosEnv:
                 'INCONCLUSIVE is not verified task success.'
             ),
         ]
-        for name in config['skills']:
+        configured = [name for name in config['skills'] if name in ENABLED_ACTIONS]
+        for name in configured:
             spec = get_atomic_action_spec(name)
             summary = spec.description.split('。', 1)[0]
             if name == 'goto':

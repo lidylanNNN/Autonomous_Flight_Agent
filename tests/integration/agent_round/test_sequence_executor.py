@@ -14,6 +14,48 @@ from rosllm_srvs.srv import AtomicAction, ExecuteBehavior
 from behavior_executor.adapters.ros2.sequence_executor_node import SequenceExecutor
 
 
+@pytest.mark.parametrize('test_input_gimbal_mode', [False, True])
+def test_inspect_target_dispatch_requires_gimbal_mode(
+    monkeypatch: pytest.MonkeyPatch, test_input_gimbal_mode: bool,
+) -> None:
+    from behavior_executor.adapters.ros2 import sequence_executor_node
+    from behavior_executor.components.registry import AtomicActionSpec, _INSPECT_TARGET
+    from behavior_executor.contracts.action_result import ActionResult
+
+    test_temp_registry: dict[str, AtomicActionSpec] = dict(
+        sequence_executor_node.ATOMIC_ACTION_REGISTRY,
+    )
+    test_temp_registry.pop('inspect_target', None)
+    if test_input_gimbal_mode:
+        test_temp_registry['inspect_target'] = _INSPECT_TARGET
+    monkeypatch.setattr(sequence_executor_node, 'ATOMIC_ACTION_REGISTRY', test_temp_registry)
+    test_input_action = ('{"target":"University Hall roof","target_relative_direction":"right and below",'
+                         '"check":"people","initial_pitch_deg":-60}')
+    test_temp_calls = []
+
+    def test_temp_invoke(name: str, action_input: str, prev_output: str) -> ActionResult:
+        test_temp_calls.append((name, action_input, prev_output))
+        return ActionResult(True, '{}')
+
+    rclpy.init()
+    sequence = SequenceExecutor()
+    try:
+        monkeypatch.setattr(sequence, 'invoke', test_temp_invoke)
+        request = ExecuteBehavior.Request(behavior=json.dumps({
+            'name': 'inspect_target', 'input': test_input_action,
+        }))
+        result = sequence.execute_behavior(request, ExecuteBehavior.Response())
+        assert result.success == test_input_gimbal_mode
+        if test_input_gimbal_mode:
+            assert test_temp_calls == [('inspect_target', test_input_action, '')]
+        else:
+            assert 'INVALID_ACTION' in result.message
+            assert test_temp_calls == []
+    finally:
+        sequence.destroy_node()
+        rclpy.shutdown()
+
+
 def test_default_timeout_allows_action_longer_than_thirty_seconds() -> None:
     '''通过真实 ROS 服务等待 31 秒，验证默认预算不再提前截断动作。'''
     rclpy.init()

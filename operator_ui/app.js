@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id);
 let selected = '', data = null, session = {}, polling = false;
 let mapToken = null, mapTaskText = null, displayedWait = null, waitingToken = null, sessionVersion = 0, interactionBusy = false;
 const originalTask = '帮我查一下那个地方的位置信息，不起飞、不拍照。';
-const names = {takeoff:'起飞', goto:'飞往目标', resolve_poi:'查询地点', capture_photo:'拍摄新照片', inspect_image:'图像检测', rtl:'返航', land:'降落', hold:'悬停'};
+const names = {takeoff:'起飞', goto:'飞往目标', resolve_poi:'查询地点', capture_photo:'拍摄新照片', inspect_image:'图像检测', inspect_target:'目标检查', rtl:'返航', land:'降落', hold:'悬停'};
 const mediaUrl = path => '/media?path=' + encodeURIComponent(path);
 const element = (tag, cls, text) => { const node = document.createElement(tag); node.className = cls || ''; if (text !== undefined) node.textContent = text; return node; };
 async function api(path, body) {
@@ -100,11 +100,30 @@ async function load() {
   }
   if(!events.length)$('trace').append(element('p','empty-note','尚无观察、模型或飞行动作记录。'));
   $('media').replaceChildren(); $('photoCount').textContent=data.photos.length;
-  for(const photo of data.photos){const a=element('a','media-card');a.href=mediaUrl(photo.path);a.target='_blank';const img=element('img');img.src=a.href;img.alt='本轮机载照片';a.append(img,element('p','',photo.id));$('media').append(a);}
-  if(!data.photos.length)$('media').append(element('p','empty-note','本轮尚未交付照片。'));
+  for(const photo of data.photos){
+    const a=element('a','media-card');a.href=mediaUrl(photo.path);a.target='_blank';a.rel='noopener';
+    const img=element('img');img.src=a.href;img.alt='观察原图';
+    const finding=Number.isInteger(photo.detection_cnt)
+      ? (photo.detection_cnt===0?'未检出人物':`检出 ${photo.detection_cnt} 个人物候选框`)
+      : photo.finding||(photo.inspection_incomplete?'检测未完成':'拍摄原图');
+    a.append(img,element('div','',finding),element('p','',photo.id));$('media').append(a);
+  }
+  if(!data.photos.length)$('media').append(element('p','empty-note',data.goal_ended?'本次任务没有可交付照片。':'本次任务尚未交付照片。'));
   $('report').textContent=goal===false?'原任务未完成。动作服务成功不等于任务成功；人工恢复与 Agent 任务分别记录。':behavior===true?'动作执行报告已返回。请结合目标照片与独立状态证据判断任务是否完成。':'模型结果、执行记录和状态将随本轮更新。';
-  const inspection=data.report?.steps?.findLast(step=>step.name==='inspect_image'&&step.success);
-  if(inspection){try{const output=JSON.parse(inspection.output);$('report').textContent+=` 检测工具返回 ${output.detection_cnt} 个人物候选框，对应照片 ${output.photo_id}。`;}catch(error){/* 保留原始报告供核对。 */}}
+  if(data.goal_ended&&data.photos.length){
+    const detected=data.photos.some(photo=>photo.target_detected===true);
+    const lastStop=data.photos.at(-1).stop_reason;
+    const conclusion=lastStop==='CAPTURE_LIMIT_REACHED'?'拍摄次数已用尽，扫描未完成':
+      lastStop==='NOT_FOUND'||data.photos.every(photo=>photo.target_detected===false)?'未检出目标':'检出状态未完全确认';
+    const summary=detected?'已检出目标，交付最后一张检出原图。':
+      `${conclusion}，交付全部 ${data.photos.length} 张已拍原图。`;
+    const show=element('button','','查看观察结果');
+    show.type='button';show.onclick=()=>{
+      document.querySelector('[data-tab="media"]').click();
+      $('media').scrollIntoView({block:'nearest'});
+    };
+    $('report').append(element('p','',summary),show);
+  }
   renderTime();showQueryMap();
 }
 function renderTime(){

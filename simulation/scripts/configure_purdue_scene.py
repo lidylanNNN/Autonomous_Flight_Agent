@@ -84,7 +84,9 @@ def query_scene() -> dict[str, tuple[float, ...]]:
         if model.name in models:
             raise ValueError('世界存在重复模型名')
         models[model.name] = (p.x, p.y, p.z, q.x, q.y, q.z, q.w)
-    if 'campus' not in models or set(models) - {'campus', 'x500_mono_cam_0', ENTITY}:
+    supported_vehicles = {'x500_mono_cam_0', 'x500_gimbal_0'}
+    if ('campus' not in models or len(set(models) & supported_vehicles) > 1
+            or set(models) - ({'campus', ENTITY} | supported_vehicles)):
         raise ValueError('不是预期校园世界，或存在未知模型；拒绝清理其他实体')
     return models
 

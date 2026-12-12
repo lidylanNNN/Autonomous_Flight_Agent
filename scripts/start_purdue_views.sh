@@ -7,6 +7,13 @@ fi
 cd "${ROOT}"
 TASK_MODE="${PURDUE_TASK_MODE:-0}"
 case "${TASK_MODE}" in 0|1) ;; *) echo "PURDUE_TASK_MODE 必须为 0 或 1" >&2; exit 2 ;; esac
+MODEL="${PURDUE_VIEWS_MODEL:-x500_mono_cam}"
+case "${MODEL}" in x500_mono_cam|x500_gimbal) ;; *) echo "未知的 Purdue 机型" >&2; exit 2 ;; esac
+if [[ "${TASK_MODE}" == 1 && "${MODEL}" == x500_gimbal ]]; then
+  export FLIGHT_PURDUE_GIMBAL_TASK=1
+else
+  unset FLIGHT_PURDUE_GIMBAL_TASK
+fi
 RUN="${PURDUE_VIEWS_DIR:-${ROOT}/artifacts/purdue/views_$(date -u +%Y%m%dT%H%M%S)}"
 PORT="${PURDUE_VIEWS_PORT:-8767}"
 mkdir -p "${RUN}/frames"
@@ -73,14 +80,14 @@ trap 'exit 143' TERM
 launch() {
   local name="$1"
   shift
-  if [[ "${name}" == llm ]]; then
+  if [[ "${name}" == llm || "${name}" == inspect_target ]]; then
     setsid "$@" > "${RUN}/${name}.log" 2>&1 &
   else
     setsid env -u FLIGHT_LLM_API_KEY "$@" > "${RUN}/${name}.log" 2>&1 &
   fi
   pids+=("$!")
 }
-launch simulation bash simulation/scripts/start_simulation.sh --model x500_mono_cam --world purdue
+launch simulation bash simulation/scripts/start_simulation.sh --model "${MODEL}" --world purdue
 DEADLINE=$((SECONDS + 120))
 until grep -q 'Startup script returned successfully' "${RUN}/simulation.log"; do
   if ! kill -0 "${pids[0]}" 2>/dev/null || ((SECONDS >= DEADLINE)); then
@@ -114,7 +121,18 @@ PYWINDOW
 done
 [[ -n "${WINDOW_ID}" ]] || { echo "未找到 Gazebo Sim 窗口" >&2; exit 1; }
 xprop -id "${WINDOW_ID}" WM_CLASS _NET_WM_PID WM_NAME > "${RUN}/gazebo_window.txt"
-launch camera bash camera/scripts/start_camera_bridge.sh --world purdue
+for attempt in {1..10}; do
+  if gz service -s /gui/follow --reqtype gz.msgs.StringMsg --reptype gz.msgs.Boolean \
+      --timeout 1000 --req "data: \"${MODEL}_0\"" > "${RUN}/gazebo_follow.log" 2>&1 \
+      && grep -q '^data: true' "${RUN}/gazebo_follow.log"; then
+    break
+  fi
+  sleep 0.5
+done
+if ! grep -q '^data: true' "${RUN}/gazebo_follow.log"; then
+  echo "Gazebo 窗口未确认跟随 ${MODEL}_0，请检查 ${RUN}/gazebo_follow.log" >&2
+fi
+launch camera bash camera/scripts/start_camera_bridge.sh --world purdue --model "${MODEL}"
 launch frames env PYTHONPATH="/usr/lib/python3/dist-packages:${PYTHONPATH}" /usr/bin/python3 operator_ui/live_frames.py --output-dir "${RUN}/frames" --gazebo-window-id "${WINDOW_ID}"
 UI_ARGS=()
 if [[ "${TASK_MODE}" == 1 ]]; then
@@ -124,7 +142,12 @@ if [[ "${TASK_MODE}" == 1 ]]; then
   launch flight env FLIGHT_AGENT_TRACE_PATH="${RUN}/world.jsonl" "${BIN}/flight_atomic_action_server" \
     --safety-json "${ROOT}/configs/flight_safety.example.json" --trace-path "${RUN}/safety.jsonl"
   launch capture "${BIN}/capture_photo_server" --output-dir "${RUN}/photos"
-  launch inspect env PYTHONPATH="/usr/lib/python3/dist-packages:${PYTHONPATH}" "${BIN}/inspect_image_server" --photo-root "${RUN}/photos"
+  if [[ "${MODEL}" == x500_gimbal ]]; then
+    launch inspect_target env PYTHONPATH="${ROOT}:${PYTHONPATH}" "${ROOT}/.venv/bin/python" \
+      -m perception.entrypoints.inspect_target_service --photo-root "${RUN}/photos"
+  else
+    launch inspect env PYTHONPATH="/usr/lib/python3/dist-packages:${PYTHONPATH}" "${BIN}/inspect_image_server" --photo-root "${RUN}/photos"
+  fi
   launch observation env FLIGHT_AGENT_TRACE_PATH="${RUN}/observation_world.jsonl" "${BIN}/observation_manager_node"
   launch sequence "${BIN}/sequence_executor"
   launch llm "${BIN}/llm_node"

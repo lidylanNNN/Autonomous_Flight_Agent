@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: $0 [--model x500|x500_mono_cam] [--world default|m7-warehouse|baylands|purdue]"
+  echo "Usage: $0 [--model x500|x500_mono_cam|x500_gimbal] [--world default|m7-warehouse|baylands|purdue]"
 }
 
 SIM_ORIGINAL_ARGS=("$@")
@@ -18,10 +18,12 @@ while [[ $# -gt 0 ]]; do
     *) usage >&2; exit 2 ;;
   esac
 done
-case "${SIM_MODEL}" in x500|x500_mono_cam) ;; *) usage >&2; exit 2 ;; esac
+case "${SIM_MODEL}" in x500|x500_mono_cam|x500_gimbal) ;; *) usage >&2; exit 2 ;; esac
 case "${SIM_WORLD}" in default|m7-warehouse|baylands|purdue) ;; *) usage >&2; exit 2 ;; esac
-if [[ ( "${SIM_WORLD}" == "m7-warehouse" || "${SIM_WORLD}" == "purdue" ) && "${SIM_MODEL}" != "x500_mono_cam" ]]; then
-  echo "${SIM_WORLD} requires --model x500_mono_cam" >&2
+if [[ ( "${SIM_WORLD}" == "m7-warehouse" && "${SIM_MODEL}" != "x500_mono_cam" ) ||
+      ( "${SIM_WORLD}" == "purdue" && "${SIM_MODEL}" == "x500" ) ||
+      ( "${SIM_MODEL}" == "x500_gimbal" && "${SIM_WORLD}" != "purdue" ) ]]; then
+  echo "Unsupported combination: ${SIM_WORLD}/${SIM_MODEL}" >&2
   exit 2
 fi
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -84,9 +86,13 @@ for key in ("plugin_path", "model_path", "rootfs"): print(p[key])
 ' <<<"${magnetic}")
   [[ "${#magnetic_args[@]}" -eq 3 ]] || return 1
   PX4_ROOTFS="${magnetic_args[2]}"
+  if [[ "${SIM_MODEL}" == "x500_gimbal" ]]; then
+    PX4_ROOTFS+="__gimbal"
+    mkdir -p "${PX4_ROOTFS}"
+  fi
   PX4_ARGS=(-w "${PX4_ROOTFS}" "${PX4_ROOT}/build/px4_sitl_default/etc")
   mapfile -t purdue_args < <(/usr/bin/python3 -c '
-import json, math, pathlib, sys
+import json, math, pathlib, sys, xml.etree.ElementTree as ET
 p = json.load(sys.stdin)
 x, y, z, r, pitch, yaw = map(float, p["spawn_pose"].split(","))
 cr, sr = math.cos(r/2), math.sin(r/2)
@@ -94,15 +100,27 @@ cp, sp = math.cos(pitch/2), math.sin(pitch/2)
 cy, sy = math.cos(yaw/2), math.sin(yaw/2)
 qx, qy = sr*cp*cy-cr*sp*sy, cr*sp*cy+sr*cp*sy
 qz, qw = cr*cp*sy-sr*sp*cy, cr*cp*cy+sr*sp*sy
-model = pathlib.Path(sys.argv[1]) / "Tools/simulation/gz/models/x500_mono_cam/model.sdf"
+name = sys.argv[2]
+model = pathlib.Path(sys.argv[1]) / "Tools/simulation/gz/models" / name / "model.sdf"
+if name == "x500_gimbal":
+    tree = ET.parse(model)
+    plugin = ET.SubElement(tree.getroot().find("model"), "plugin", {
+        "filename": "gz-sim-joint-state-publisher-system",
+        "name": "gz::sim::systems::JointStatePublisher",
+    })
+    ET.SubElement(plugin, "joint_name").text = "cgo3_camera_joint"
+    ET.SubElement(plugin, "joint_name").text = "cgo3_vertical_arm_joint"
+    ET.SubElement(plugin, "topic").text = "/afa/purdue/gimbal_pitch_state"
+    model = pathlib.Path(sys.argv[3]) / "x500_gimbal_feedback.sdf"
+    tree.write(model, encoding="unicode")
 print(p["world_path"]); print(p["resource_path"])
-print("sdf_filename: " + json.dumps(str(model)) + " name: \"x500_mono_cam_0\" allow_renaming: false "
+print("sdf_filename: " + json.dumps(str(model)) + " name: " + json.dumps(name + "_0") + " allow_renaming: false "
       + f"pose: {{position: {{x: {x} y: {y} z: {z}}} orientation: {{x: {qx} y: {qy} z: {qz} w: {qw}}}}}")
-' "${PX4_ROOT}" <<<"${prepared}")
+' "${PX4_ROOT}" "${SIM_MODEL}" "${PX4_ROOTFS}" <<<"${prepared}")
   [[ "${#purdue_args[@]}" -eq 3 ]] || { echo "Invalid Purdue startup configuration" >&2; return 1; }
   export GZ_SIM_RESOURCE_PATH="${magnetic_args[1]}:${purdue_args[1]}:${PX4_ROOT}/Tools/simulation/gz/models${GZ_SIM_RESOURCE_PATH:+:${GZ_SIM_RESOURCE_PATH}}"
   export GZ_SIM_SYSTEM_PLUGIN_PATH="${magnetic_args[0]}:${PX4_ROOT}/build/px4_sitl_default/src/modules/simulation/gz_plugins${GZ_SIM_SYSTEM_PLUGIN_PATH:+:${GZ_SIM_SYSTEM_PLUGIN_PATH}}"
-  export PX4_GZ_STANDALONE=1 PX4_GZ_WORLD=purdue PX4_GZ_MODEL_NAME=x500_mono_cam_0
+  export PX4_GZ_STANDALONE=1 PX4_GZ_WORLD=purdue PX4_GZ_MODEL_NAME="${SIM_MODEL}_0"
   echo "Purdue preparation: ${prepared}"
   setsid gz sim -r -s "${purdue_args[0]}" &
   WORLD_PID=$!

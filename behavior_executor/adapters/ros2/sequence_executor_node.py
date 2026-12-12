@@ -10,6 +10,7 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.node import Node
 from rosllm_srvs.srv import AtomicAction, ExecuteBehavior
 
+from behavior_executor.components.registry import ATOMIC_ACTION_REGISTRY, INSPECT_TARGET_RESPONSE_TIMEOUT_S
 from behavior_executor.components.sequence_parser import parse_sequence
 from behavior_executor.contracts.action_result import (
     ActionCallFailed,
@@ -41,11 +42,11 @@ class SequenceExecutor(Node):
             not isinstance(name, str) or not name for name in names
         ) or len(names) != len(set(names)):
             raise ValueError('INVALID_ATOMIC_ACTION_LIBRARY')
-        self._action_names = frozenset(names)
+        self._action_names = frozenset(names).intersection(ATOMIC_ACTION_REGISTRY)
         self._callbacks = ReentrantCallbackGroup()
         self._action_clients = {
             name: self.create_client(AtomicAction, name, callback_group=self._callbacks)
-            for name in names
+            for name in names if name in self._action_names
         }
         self.create_service(
             ExecuteBehavior,
@@ -70,9 +71,12 @@ class SequenceExecutor(Node):
         client = self._action_clients[name]
         if not client.wait_for_service(timeout_sec=self._timeout_s):
             raise ActionUnavailable(name)
+        response_timeout = self._timeout_s
+        if name == 'inspect_target':
+            response_timeout = max(response_timeout, INSPECT_TARGET_RESPONSE_TIMEOUT_S)
         try:
             result = client.call(AtomicAction.Request(input=action_input, prev_output=prev_output),
-                                 timeout_sec=self._timeout_s)
+                                 timeout_sec=response_timeout)
         except Exception as error:
             raise ActionCallFailed(str(error)) from error
         return None if result is None else ActionResult(result.success, result.output)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from os import getenv
 from types import MappingProxyType
 from typing import Any
 
@@ -165,8 +166,44 @@ _ATOMIC_ACTION_SPECS = (
     ),
 )
 
+INSPECT_TARGET_CAPTURE_CNT = 8
+# 每轮最多 25 秒采集和 30 秒 HTTP 等待，额外预留 ROS 与文件处理时间。
+INSPECT_TARGET_RESPONSE_TIMEOUT_S = 480.0
+
+_INSPECT_TARGET = AtomicActionSpec(
+    name='inspect_target',
+    description='到点后观察指定语义区域，提供区域相对当前机身的方向（target_relative_direction，如右前下方）。'
+                '初始云台俯仰角为负表示向下。工具可自行转动云台补拍。',
+    args_schema={
+        'type': 'object', 'additionalProperties': False,
+        'required': ['target', 'target_relative_direction', 'check', 'initial_pitch_deg'],
+        'properties': {
+            'target': {'type': 'string', 'minLength': 1, 'maxLength': 200,
+                       'description': '要观察的语义区域，例如 University Hall 楼顶入口附近。'},
+            'target_relative_direction': {
+                'type': 'string', 'minLength': 1, 'maxLength': 200,
+                'description': '目标区域相对当前机身的方向。机头为前、机身右侧为右、机腹为下。'
+                               '使用右前下方、正下方等自然语言。方向无法由现有观测确定时，注明未知和原因。',
+            },
+            'check': {'type': 'string', 'minLength': 1, 'maxLength': 300},
+            'initial_pitch_deg': {'type': 'number', 'minimum': -85, 'maximum': 0},
+            'scan_id': {'type': 'string', 'minLength': 36, 'maxLength': 36,
+                        'description': '继续换机位前的扫描时，传入该次扫描返回的 scan_id。'},
+        },
+    },
+    output_description='result 包含证据和盲区；rounds 保存本次调用的逐轮照片。'
+                       '按 stop_reason 决定下一步：FOUND 已检出；NOT_FOUND 已扫完整个区域且未检出；'
+                       'CAPTURE_LIMIT_REACHED 表示额度已用尽、扫描未完成。此时结束观察并如实报告，'
+                       '不得再派发 goto 换位或调用 inspect_target 续拍。'
+                       'MOVE_POSITION 表示覆盖不足，先提出 goto 到不同坐标的观察点，'
+                       '重复原航点无法补足覆盖。按原流程确认并换位后，'
+                       '使用原目标、原检查问题和返回的 scan_id 续拍，沿用剩余拍摄次数。'
+                       '已给定返航任务时，在扫描结束后执行返航。',
+)
+_GIMBAL_TASK = getenv('FLIGHT_PURDUE_GIMBAL_TASK') == '1'
 ATOMIC_ACTION_REGISTRY: Mapping[str, AtomicActionSpec] = MappingProxyType(
-    {spec.name: spec for spec in _ATOMIC_ACTION_SPECS}
+    {spec.name: spec for spec in _ATOMIC_ACTION_SPECS + ((_INSPECT_TARGET,) if _GIMBAL_TASK else ())
+     if not (_GIMBAL_TASK and spec.name in {'capture_photo', 'inspect_image'})}
 )
 
 

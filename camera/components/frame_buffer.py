@@ -128,8 +128,11 @@ def valid_frame(image: Image, info: CameraInfo | None) -> bool:
     return bool(info is not None and stamp_ns(image) > 0 and
                 stamp_ns(image) == stamp_ns(info) and image.header.frame_id and
                 image.header.frame_id == info.header.frame_id and
-                image.width == info.width == 1280 and image.height == info.height == 960 and
-                image.encoding == 'rgb8' and image.step == 3840 and len(image.data) == 3686400 and
+                image.width == info.width == 1280 and image.height == info.height and
+                (image.height == 960 or (
+                    image.height == 720 and image.header.frame_id == 'x500_gimbal_0/camera_link/camera'
+                )) and
+                image.encoding == 'rgb8' and image.step == 3840 and len(image.data) == image.height * image.step and
                 all(isfinite(value) for value in (*info.k, *info.p, *info.r, *info.d)) and
                 info.k[0] > 0 and info.k[4] > 0 and info.k[8] == 1 and
                 info.p[0] > 0 and info.p[5] > 0)

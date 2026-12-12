@@ -162,3 +162,44 @@ for(const [goal,behavior,expected] of [
 '''
     subprocess.run(['node', '-e', test_temp_script], cwd=Path(__file__).resolve().parents[2],
                    check=True, capture_output=True, text=True)
+
+
+@pytest.mark.parametrize(('test_input_detected', 'expected_output_ids'), [
+    (True, ['second']),
+    (False, ['first', 'second', 'third']),
+    (None, ['first', 'second', 'third']),
+])
+def test_temp_observation_delivery_after_return(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, test_input_detected, expected_output_ids,
+) -> None:
+    '''返航报告不能覆盖此前的观察。按最后一次检出选择原图，零检出保留补拍。'''
+    test_temp_run = tmp_path / 'run'
+    test_temp_run.mkdir()
+    rounds = []
+    for photo_id in ('first', 'second', 'third'):
+        image_path = test_temp_run / f'{photo_id}.png'
+        image_path.touch()
+        rounds.append({'photo_id': photo_id, 'image_path': str(image_path), 'result': {
+            'decision': 'SUFFICIENT', 'finding': photo_id,
+            'target_detected': False if photo_id == 'third' and test_input_detected else test_input_detected,
+        }})
+    report = {'success': True, 'steps': [{'name': 'inspect_target', 'success': True,
+                                         'output': json.dumps({'rounds': rounds})}]}
+    test_temp_return = {'success': True, 'steps': []}
+    test_temp_events = [
+        {'status': 'AWAITING_CONFIRMATION', 'task_id': 'observe'},
+        {'status': 'EXECUTION_RETURNED', 'task_id': 'observe', 'execution_result': report},
+        {'status': 'AWAITING_CONFIRMATION', 'task_id': 'return'},
+        {'status': 'EXECUTION_RETURNED', 'task_id': 'return', 'execution_result': test_temp_return},
+        {'status': 'MODEL_FINISHED', 'task_id': None, 'goal_outcome': 'MODEL_COMPLETED'},
+    ]
+    (test_temp_run / 'agent.jsonl').write_text(''.join(
+        json.dumps({'type': 'agent_control', 'recorded_at': '2026-01-01T00:00:00+00:00',
+                    'event': {'goal_id': 'goal', 'human_input': '检查并返航', **event}}) + '\n'
+        for event in test_temp_events
+    ))
+    monkeypatch.setattr(server, 'ARTIFACTS', tmp_path)
+    test_temp_snapshot = server.snapshot('run')
+    assert test_temp_snapshot['report'] == test_temp_return
+    assert test_temp_snapshot['goal_ended']
+    assert [photo['id'] for photo in test_temp_snapshot['photos']] == expected_output_ids
